@@ -1,0 +1,649 @@
+[
+  {
+    "id": "iphone-15-pro-official",
+    "query": {
+      "brand": "Apple",
+      "model": "iPhone 15 Pro",
+      "category": "smartphone",
+      "storage": "256GB"
+    },
+    "listing": {
+      "title": "Apple iPhone 15 Pro 256GB Natural Titanium - Official Warranty",
+      "store": "daraz.com.np",
+      "price_npr": 189000
+    },
+    "expect": "same",
+    "why": "Exactly the product, with the warranty wording Nepali stores add."
+  },
+  {
+    "id": "iphone-15-pro-grey-import-spaced-capacity",
+    "query": {
+      "brand": "Apple",
+      "model": "iPhone 15 Pro",
+      "category": "smartphone",
+      "storage": "256GB"
+    },
+    "listing": {
+      "title": "Apple iPhone 15 Pro 256 GB Natural Titanium (Grey Import, No Warranty)",
+      "store": "hamrobazaar.com",
+      "price_npr": 171500
+    },
+    "expect": "same",
+    "why": "Grey import is the same phone at a different price -- the spread this product exists to explain. The capacity is written with a space."
+  },
+  {
+    "id": "iphone-15-pro-used",
+    "query": {
+      "brand": "Apple",
+      "model": "iPhone 15 Pro",
+      "category": "smartphone",
+      "storage": "256GB"
+    },
+    "listing": {
+      "title": "Apple iPhone 15 Pro 256GB - 92% Battery Health",
+      "store": "hamrobazaar.com",
+      "price_npr": 142000,
+      "condition": "used"
+    },
+    "expect": "same",
+    "why": "A used unit is the same product at a different price, not a different product."
+  },
+  {
+    "id": "iphone-15-pro-128gb",
+    "query": {
+      "brand": "Apple",
+      "model": "iPhone 15 Pro",
+      "category": "smartphone",
+      "storage": "256GB"
+    },
+    "listing": {
+      "title": "Apple iPhone 15 Pro 128GB Blue Titanium",
+      "store": "daraz.com.np",
+      "price_npr": 162000
+    },
+    "expect": "variant",
+    "why": "The headline failure this stage exists to prevent: Rs 27,000 cheaper because it is a different phone."
+  },
+  {
+    "id": "iphone-15-pro-max",
+    "query": {
+      "brand": "Apple",
+      "model": "iPhone 15 Pro",
+      "category": "smartphone",
+      "storage": "256GB"
+    },
+    "listing": {
+      "title": "Apple iPhone 15 Pro Max 256GB Natural Titanium",
+      "store": "daraz.com.np",
+      "price_npr": 215000
+    },
+    "expect": "variant",
+    "why": "Contains every word of the query and is a different phone. The sibling is always nearby in search results."
+  },
+  {
+    "id": "iphone-15-base",
+    "query": {
+      "brand": "Apple",
+      "model": "iPhone 15 Pro",
+      "category": "smartphone",
+      "storage": "256GB"
+    },
+    "listing": {
+      "title": "Apple iPhone 15 256GB Black",
+      "store": "daraz.com.np",
+      "price_npr": 128000
+    },
+    "expect": "different",
+    "why": "The base model. Drops the word that names the line."
+  },
+  {
+    "id": "iphone-15-pro-screen-protector",
+    "query": {
+      "brand": "Apple",
+      "model": "iPhone 15 Pro",
+      "category": "smartphone",
+      "storage": "256GB"
+    },
+    "listing": {
+      "title": "Apple iPhone 15 Pro Tempered Glass Screen Protector",
+      "store": "daraz.com.np",
+      "price_npr": 450
+    },
+    "expect": "different",
+    "why": "Rs 450. Admitted to the table it becomes the cheapest iPhone in Nepal."
+  },
+  {
+    "id": "iphone-15-pro-case",
+    "query": {
+      "brand": "Apple",
+      "model": "iPhone 15 Pro",
+      "category": "smartphone",
+      "storage": "256GB"
+    },
+    "listing": {
+      "title": "Apple iPhone 15 Pro Silicone Case with MagSafe",
+      "store": "oliz.com.np",
+      "price_npr": 7200
+    },
+    "expect": "different",
+    "why": "Accessory."
+  },
+  {
+    "id": "iphone-query-samsung-listing",
+    "query": {
+      "brand": "Apple",
+      "model": "iPhone 15 Pro",
+      "category": "smartphone",
+      "storage": "256GB"
+    },
+    "listing": {
+      "title": "Samsung Galaxy S24 Ultra 256GB Titanium Gray",
+      "store": "daraz.com.np",
+      "price_npr": 184000
+    },
+    "expect": "different",
+    "why": "Metasearch returns this for an iPhone query. Different brand."
+  },
+  {
+    "id": "vostro-neostore",
+    "query": {
+      "brand": "Dell",
+      "model": "Vostro 15 3520",
+      "category": "laptop",
+      "ram": "16GB",
+      "storage": "512GB"
+    },
+    "listing": {
+      "title": "Dell Vostro 3520 15.6 inch Core i5 12th Gen 16GB 512GB SSD",
+      "store": "neostore.com.np",
+      "price_npr": 126919
+    },
+    "expect": "same",
+    "why": "Stores drop the screen size Dell puts in the name. Omitting a number is not contradicting one."
+  },
+  {
+    "id": "vostro-full-name",
+    "query": {
+      "brand": "Dell",
+      "model": "Vostro 15 3520",
+      "category": "laptop",
+      "ram": "16GB",
+      "storage": "512GB"
+    },
+    "listing": {
+      "title": "Dell Vostro 15 3520 Laptop - 12th Gen i5, 16GB RAM, 512GB SSD",
+      "store": "itti.com.np",
+      "price_npr": 131500
+    },
+    "expect": "same",
+    "why": "The straightforward case."
+  },
+  {
+    "id": "vostro-8gb",
+    "query": {
+      "brand": "Dell",
+      "model": "Vostro 15 3520",
+      "category": "laptop",
+      "ram": "16GB",
+      "storage": "512GB"
+    },
+    "listing": {
+      "title": "Dell Vostro 3520 Core i5 8GB 512GB SSD",
+      "store": "smartdoko.com",
+      "price_npr": 109000
+    },
+    "expect": "variant",
+    "why": "Half the memory, Rs 18,000 less."
+  },
+  {
+    "id": "inspiron-same-number",
+    "query": {
+      "brand": "Dell",
+      "model": "Vostro 15 3520",
+      "category": "laptop",
+      "ram": "16GB",
+      "storage": "512GB"
+    },
+    "listing": {
+      "title": "Dell Inspiron 15 3520 Laptop 16GB 512GB",
+      "store": "itti.com.np",
+      "price_npr": 118000
+    },
+    "expect": "different",
+    "why": "Same brand, same screen size, same number, different laptop. Only the series word separates them."
+  },
+  {
+    "id": "vostro-charger",
+    "query": {
+      "brand": "Dell",
+      "model": "Vostro 15 3520",
+      "category": "laptop",
+      "ram": "16GB",
+      "storage": "512GB"
+    },
+    "listing": {
+      "title": "Dell Vostro 15 3520 Original 65W Type-C Charger",
+      "store": "daraz.com.np",
+      "price_npr": 2350
+    },
+    "expect": "different",
+    "why": "Contains every word of the query and costs Rs 2,350."
+  },
+  {
+    "id": "vostro-backpack",
+    "query": {
+      "brand": "Dell",
+      "model": "Vostro 15 3520",
+      "category": "laptop",
+      "ram": "16GB",
+      "storage": "512GB"
+    },
+    "listing": {
+      "title": "Laptop Backpack for Dell Vostro 15 3520",
+      "store": "daraz.com.np",
+      "price_npr": 1800
+    },
+    "expect": "different",
+    "why": "The compatibility phrasing is itself the signal."
+  },
+  {
+    "id": "vostro-query-hp-listing",
+    "query": {
+      "brand": "Dell",
+      "model": "Vostro 15 3520",
+      "category": "laptop",
+      "ram": "16GB",
+      "storage": "512GB"
+    },
+    "listing": {
+      "title": "HP 15s-fq5111TU 16GB 512GB SSD Laptop",
+      "store": "smartdoko.com",
+      "price_npr": 94000
+    },
+    "expect": "different",
+    "why": "Same specification, different manufacturer."
+  },
+  {
+    "id": "hp-15s-by-part-number",
+    "query": {
+      "brand": "HP",
+      "model": "15s",
+      "category": "laptop",
+      "mpn": "15s-fq5111TU"
+    },
+    "listing": {
+      "title": "HP 15s-fq5111TU Core i3 1215U 8GB 512GB SSD Laptop",
+      "store": "smartdoko.com",
+      "price_npr": 67500
+    },
+    "expect": "same",
+    "why": "The identifier Nepali stores actually publish -- in the product name, not a field."
+  },
+  {
+    "id": "hp-15s-different-part-number",
+    "query": {
+      "brand": "HP",
+      "model": "15s",
+      "category": "laptop",
+      "mpn": "15s-fq5111TU"
+    },
+    "listing": {
+      "title": "HP 15s-fq5327TU Core i5 1335U 16GB 512GB Laptop",
+      "store": "smartdoko.com",
+      "price_npr": 89000
+    },
+    "expect": "variant",
+    "why": "A different SKU of the same family. Nothing else in the title disagrees -- same brand, same 15s, more memory -- so only the part number separates them."
+  },
+  {
+    "id": "galaxy-a54-daraz",
+    "query": {
+      "brand": "Samsung",
+      "model": "Galaxy A54 5G",
+      "category": "smartphone",
+      "storage": "128GB"
+    },
+    "listing": {
+      "title": "Samsung Galaxy A54 5G 8GB/128GB - Awesome Violet",
+      "store": "daraz.com.np",
+      "price_npr": 48999
+    },
+    "expect": "same",
+    "why": "Straightforward."
+  },
+  {
+    "id": "galaxy-a54-warranty",
+    "query": {
+      "brand": "Samsung",
+      "model": "Galaxy A54 5G",
+      "category": "smartphone",
+      "storage": "128GB"
+    },
+    "listing": {
+      "title": "Samsung Galaxy A54 5G (8/128GB) Official Warranty",
+      "store": "neostore.com.np",
+      "price_npr": 51500
+    },
+    "expect": "same",
+    "why": "The 8/128 shorthand -- only the capacity actually marked GB may be read."
+  },
+  {
+    "id": "galaxy-a55-near-miss",
+    "query": {
+      "brand": "Samsung",
+      "model": "Galaxy A54 5G",
+      "category": "smartphone",
+      "storage": "128GB"
+    },
+    "listing": {
+      "title": "Samsung Galaxy A55 5G 128GB Awesome Iceblue",
+      "store": "daraz.com.np",
+      "price_npr": 57999
+    },
+    "expect": "different",
+    "why": "One character apart, a year apart, Rs 9,000 apart. The title replaces our code rather than omitting it."
+  },
+  {
+    "id": "galaxy-a54-256gb",
+    "query": {
+      "brand": "Samsung",
+      "model": "Galaxy A54 5G",
+      "category": "smartphone",
+      "storage": "128GB"
+    },
+    "listing": {
+      "title": "Samsung Galaxy A54 5G 256GB Awesome Lime",
+      "store": "daraz.com.np",
+      "price_npr": 54999
+    },
+    "expect": "variant",
+    "why": "Same phone, more storage."
+  },
+  {
+    "id": "galaxy-a54-cover",
+    "query": {
+      "brand": "Samsung",
+      "model": "Galaxy A54 5G",
+      "category": "smartphone",
+      "storage": "128GB"
+    },
+    "listing": {
+      "title": "Samsung Galaxy A54 Back Cover Clear Case",
+      "store": "daraz.com.np",
+      "price_npr": 390
+    },
+    "expect": "different",
+    "why": "Accessory."
+  },
+  {
+    "id": "sapiens-by-isbn",
+    "query": {
+      "model": "Sapiens A Brief History of Humankind",
+      "category": "book",
+      "ean": "9780099590088"
+    },
+    "listing": {
+      "title": "Sapiens: A Brief History of Humankind",
+      "store": "booksmandala.com",
+      "price_npr": 1250,
+      "ean": "9780099590088"
+    },
+    "expect": "same",
+    "why": "Books are where identifiers earn their keep: editions share a title and nothing else."
+  },
+  {
+    "id": "sapiens-no-isbn",
+    "query": {
+      "model": "Sapiens A Brief History of Humankind",
+      "category": "book",
+      "ean": "9780099590088"
+    },
+    "listing": {
+      "title": "Sapiens: A Brief History of Humankind - Yuval Noah Harari",
+      "store": "booksmandala.com",
+      "price_npr": 1399
+    },
+    "expect": "same",
+    "why": "No identifier published. Most listings are like this; requiring one would reject the market."
+  },
+  {
+    "id": "sapiens-other-edition",
+    "query": {
+      "model": "Sapiens A Brief History of Humankind",
+      "category": "book",
+      "ean": "9780099590088"
+    },
+    "listing": {
+      "title": "Sapiens: A Brief History of Humankind (Hardback)",
+      "store": "booksmandala.com",
+      "price_npr": 3200,
+      "ean": "9780062316097"
+    },
+    "expect": "different",
+    "why": "A near-identical title and a different ISBN. The identifier overrules the title in both directions."
+  },
+  {
+    "id": "sapiens-graphic-history",
+    "query": {
+      "model": "Sapiens A Brief History of Humankind",
+      "category": "book",
+      "ean": "9780099590088"
+    },
+    "listing": {
+      "title": "Sapiens: A Graphic History Volume 1",
+      "store": "booksmandala.com",
+      "price_npr": 2100
+    },
+    "expect": "different",
+    "why": "Shares most of the title and is a different book."
+  },
+  {
+    "id": "ideapad-slim-3-used",
+    "query": {
+      "brand": "Lenovo",
+      "model": "IdeaPad Slim 3",
+      "category": "laptop",
+      "ram": "16GB",
+      "storage": "512GB"
+    },
+    "listing": {
+      "title": "Lenovo IdeaPad Slim 3 15IAH8 i5 16GB 512GB SSD",
+      "store": "hamrobazaar.com",
+      "price_npr": 82000,
+      "condition": "used"
+    },
+    "expect": "same",
+    "why": "Hamrobazaar carries new and used side by side; the row must say which."
+  },
+  {
+    "id": "ideapad-slim-5",
+    "query": {
+      "brand": "Lenovo",
+      "model": "IdeaPad Slim 3",
+      "category": "laptop",
+      "ram": "16GB",
+      "storage": "512GB"
+    },
+    "listing": {
+      "title": "Lenovo IdeaPad Slim 5 14IRL8 16GB 512GB",
+      "store": "itti.com.np",
+      "price_npr": 115000
+    },
+    "expect": "different",
+    "why": "One digit apart, a tier apart."
+  },
+  {
+    "id": "ideapad-sleeve",
+    "query": {
+      "brand": "Lenovo",
+      "model": "IdeaPad Slim 3",
+      "category": "laptop",
+      "ram": "16GB",
+      "storage": "512GB"
+    },
+    "listing": {
+      "title": "Laptop Sleeve Case for Lenovo IdeaPad Slim 3",
+      "store": "daraz.com.np",
+      "price_npr": 1150
+    },
+    "expect": "different",
+    "why": "Accessory."
+  },
+  {
+    "id": "tuf-f15",
+    "query": {
+      "brand": "Asus",
+      "model": "TUF Gaming F15 FX507ZC4",
+      "category": "laptop",
+      "ram": "16GB"
+    },
+    "listing": {
+      "title": "Asus TUF Gaming F15 FX507ZC4 i7 16GB 512GB RTX 3050",
+      "store": "itti.com.np",
+      "price_npr": 164000
+    },
+    "expect": "same",
+    "why": "Full part number in the title, which is how gaming laptops are listed here."
+  },
+  {
+    "id": "tuf-a15-amd-sibling",
+    "query": {
+      "brand": "Asus",
+      "model": "TUF Gaming F15 FX507ZC4",
+      "category": "laptop",
+      "ram": "16GB"
+    },
+    "listing": {
+      "title": "Asus TUF Gaming A15 FA507NU Ryzen 7 16GB RTX 4050",
+      "store": "itti.com.np",
+      "price_npr": 172000
+    },
+    "expect": "different",
+    "why": "The AMD line. F15 and A15 differ by one character and are not interchangeable."
+  },
+  {
+    "id": "tuf-f15-8gb",
+    "query": {
+      "brand": "Asus",
+      "model": "TUF Gaming F15 FX507ZC4",
+      "category": "laptop",
+      "ram": "16GB"
+    },
+    "listing": {
+      "title": "Asus TUF Gaming F15 FX507ZC4 i7 8GB 512GB",
+      "store": "oliz.com.np",
+      "price_npr": 148000
+    },
+    "expect": "variant",
+    "why": "Same machine, half the memory."
+  },
+  {
+    "id": "redmi-note-13-base-for-pro-query",
+    "query": {
+      "brand": "Xiaomi",
+      "model": "Redmi Note 13 Pro",
+      "category": "smartphone",
+      "storage": "256GB"
+    },
+    "listing": {
+      "title": "Xiaomi Redmi Note 13 4G 128GB Midnight Black",
+      "store": "daraz.com.np",
+      "price_npr": 27999
+    },
+    "expect": "different",
+    "why": "Xiaomi naming makes this the most confusable pair in the Nepali phone market."
+  },
+  {
+    "id": "redmi-note-13-pro-plus-for-base-query",
+    "query": {
+      "brand": "Xiaomi",
+      "model": "Redmi Note 13",
+      "category": "smartphone",
+      "storage": "128GB"
+    },
+    "listing": {
+      "title": "Xiaomi Redmi Note 13 Pro Plus 5G 128GB",
+      "store": "daraz.com.np",
+      "price_npr": 54999
+    },
+    "expect": "variant",
+    "why": "The reverse direction: words the listing adds rather than omits."
+  },
+  {
+    "id": "macbook-air-m2",
+    "query": {
+      "brand": "Apple",
+      "model": "MacBook Air M2 13",
+      "category": "laptop",
+      "storage": "256GB"
+    },
+    "listing": {
+      "title": "Apple MacBook Air M2 13-inch 256GB Midnight",
+      "store": "oliz.com.np",
+      "price_npr": 159000
+    },
+    "expect": "same",
+    "why": "Straightforward."
+  },
+  {
+    "id": "macbook-pro-for-air-query",
+    "query": {
+      "brand": "Apple",
+      "model": "MacBook Air M2 13",
+      "category": "laptop",
+      "storage": "256GB"
+    },
+    "listing": {
+      "title": "Apple MacBook Pro M2 13-inch 256GB Space Grey",
+      "store": "oliz.com.np",
+      "price_npr": 189000
+    },
+    "expect": "different",
+    "why": "Air and Pro are different machines; the word the query names is absent."
+  },
+  {
+    "id": "sony-xm5",
+    "query": {
+      "brand": "Sony",
+      "model": "WH-1000XM5",
+      "category": "headphones"
+    },
+    "listing": {
+      "title": "Sony WH-1000XM5 Wireless Noise Cancelling Headphones",
+      "store": "oliz.com.np",
+      "price_npr": 46500
+    },
+    "expect": "same",
+    "why": "Straightforward."
+  },
+  {
+    "id": "sony-xm4-near-miss",
+    "query": {
+      "brand": "Sony",
+      "model": "WH-1000XM5",
+      "category": "headphones"
+    },
+    "listing": {
+      "title": "Sony WH-1000XM4 Wireless Noise Cancelling Headphones",
+      "store": "daraz.com.np",
+      "price_npr": 34999
+    },
+    "expect": "different",
+    "why": "The previous generation, Rs 11,500 cheaper, one character of difference in the whole title."
+  },
+  {
+    "id": "sony-xm5-ear-pads",
+    "query": {
+      "brand": "Sony",
+      "model": "WH-1000XM5",
+      "category": "headphones"
+    },
+    "listing": {
+      "title": "Replacement Ear Pads for Sony WH-1000XM5",
+      "store": "daraz.com.np",
+      "price_npr": 1250
+    },
+    "expect": "different",
+    "why": "Accessory."
+  }
+]
