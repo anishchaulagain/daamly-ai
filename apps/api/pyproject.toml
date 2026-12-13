@@ -27,6 +27,7 @@ dependencies = [
     "zxing-cpp>=2.2",
     "paddleocr>=3.0",
     "paddlepaddle>=3.0",
+    "selectolax>=0.3.21",
 ]
 
 [build-system]
