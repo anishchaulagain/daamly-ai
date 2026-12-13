@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, date, datetime
+from enum import Enum as PyEnum
 from enum import StrEnum
 from typing import Any, ClassVar
 
@@ -29,6 +30,7 @@ from sqlalchemy import (
     JSON,
     Date,
     DateTime,
+    Enum,
     ForeignKey,
     Index,
     Integer,
@@ -43,6 +45,26 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def _enum_column(enum: type[PyEnum]) -> Enum:
+    """Store an enum as its value, and read it back as the enum.
+
+    ``native_enum=False`` keeps this a VARCHAR with a check constraint rather
+    than a Postgres ENUM type. Adding a pipeline stage then costs a constraint
+    change instead of an ``ALTER TYPE``, which is the difference between a
+    migration anyone can review and one nobody wants to run.
+
+    ``values_callable`` stores ``.value`` rather than SQLAlchemy's default of
+    ``.name``, so the rows read as "succeeded" rather than "SUCCEEDED" and a
+    human looking at the table sees what the API returns.
+    """
+    return Enum(
+        enum,
+        native_enum=False,
+        validate_strings=True,
+        values_callable=lambda members: [member.value for member in members],
+    )
 
 
 class Base(DeclarativeBase):
@@ -166,7 +188,7 @@ class Scan(Base, Owned):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     upload_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("uploads.id", ondelete="CASCADE"))
-    status: Mapped[ScanStatus] = mapped_column(String(20), default=ScanStatus.PENDING)
+    status: Mapped[ScanStatus] = mapped_column(_enum_column(ScanStatus), default=ScanStatus.PENDING)
 
     cached_from_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("scans.id", ondelete="SET NULL"), default=None
@@ -210,8 +232,10 @@ class StageResult(Base, Owned):
     scan_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("scans.id", ondelete="CASCADE"), index=True
     )
-    stage: Mapped[Stage] = mapped_column(String(20))
-    status: Mapped[StageStatus] = mapped_column(String(20), default=StageStatus.PENDING)
+    stage: Mapped[Stage] = mapped_column(_enum_column(Stage))
+    status: Mapped[StageStatus] = mapped_column(
+        _enum_column(StageStatus), default=StageStatus.PENDING
+    )
 
     payload: Mapped[dict[str, Any] | None] = mapped_column(default=None)
     error: Mapped[str | None] = mapped_column(Text, default=None)

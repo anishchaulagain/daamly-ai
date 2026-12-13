@@ -23,6 +23,7 @@
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
     "infra:down": "docker compose -f infra/docker-compose.yml down",
     "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",
-    "check": "npm run api:lint && npm run api:typecheck && npm run api:test"
+    "check": "npm run api:lint && npm run api:typecheck && npm run api:test && npm run web:typecheck",
+    "web:typecheck": "npm run typecheck --workspace=@bhau/web"
   }
 }
