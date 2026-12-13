@@ -1,0 +1,180 @@
+"""OpenRouter client for product identification.
+
+The design assumption here is that any individual model call will fail
+routinely rather than exceptionally. On OpenRouter's free tier the daily cap
+is 50 requests, models disappear between catalog refreshes, and 429 is an
+ordinary Tuesday. So failover is the main path, not an error path: a model
+that refuses is a signal to try the next one, never a reason to fail the scan.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import re
+from collections.abc import Sequence
+
+import httpx
+from pydantic import BaseModel, Field, ValidationError
+
+logger = logging.getLogger(__name__)
+
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
+# Status codes that mean "this model will not answer, try another".
+#
+# 429 rate limited, 402 out of credit, 404 model withdrawn, 5xx upstream fault.
+# None of these say anything about the image, so another model may well succeed.
+_FAILOVER_STATUSES = frozenset({402, 404, 408, 429, 500, 502, 503, 504})
+
+_JSON_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
+
+_PROMPT = """\
+Identify the product in this image.
+
+Respond with ONLY a JSON object, no prose and no code fences, using exactly \
+these keys:
+
+{
+  "brand": string or null,
+  "product_type": string or null,
+  "model_guess": string or null,
+  "color": string or null,
+  "visible_logos": array of strings,
+  "condition": "new" | "used" | "unknown",
+  "distinguishing_features": array of strings,
+  "confidence": number between 0 and 1
+}
+
+Report only what is visible. Do not guess a model number that is not legible \
+in the image -- say null instead. An honest null is more useful than a \
+plausible invention, because a wrong model number sends the price search after \
+the wrong product.
+"""
+
+
+class NoVisionModelAvailableError(Exception):
+    """Every candidate model refused or failed."""
+
+
+class ProductIdentity(BaseModel):
+    """What the vision model could tell us about the product."""
+
+    brand: str | None = None
+    product_type: str | None = None
+    model_guess: str | None = None
+    color: str | None = None
+    visible_logos: list[str] = Field(default_factory=list)
+    condition: str = "unknown"
+    distinguishing_features: list[str] = Field(default_factory=list)
+    confidence: float = 0.0
+    model_used: str | None = None
+    """Which model produced this. Carried through so a bad answer can be traced
+    back to the model that gave it."""
+
+
+def _extract_json(content: str) -> dict[str, object]:
+    """Pull a JSON object out of a model's reply.
+
+    Models wrap JSON in markdown fences constantly, whatever the prompt asks
+    for. Stripping them is cheaper than failing over to another model and
+    spending a second request from the daily allowance.
+    """
+    fenced = _JSON_FENCE.search(content)
+    if fenced:
+        content = fenced.group(1)
+
+    parsed = json.loads(content)
+    if not isinstance(parsed, dict):
+        raise ValueError(f"expected a JSON object, got {type(parsed).__name__}")
+    return parsed
+
+
+class VisionClient:
+    """Identifies products by calling vision models in preference order."""
+
+    def __init__(
+        self,
+        api_key: str,
+        models: Sequence[str],
+        http: httpx.Client | None = None,
+        *,
+        timeout: float = 60.0,
+    ) -> None:
+        self._api_key = api_key
+        self._models = list(models)
+        self._http = http or httpx.Client(base_url=OPENROUTER_BASE_URL, timeout=timeout)
+
+    def identify(self, image: bytes, mime_type: str = "image/jpeg") -> ProductIdentity:
+        """Identify the product shown in an image.
+
+        Tries each configured model in order, moving on whenever one refuses.
+
+        Raises:
+            NoVisionModelAvailableError: no model produced a usable answer.
+        """
+        if not self._models:
+            raise NoVisionModelAvailableError("No vision models are configured")
+
+        data_url = f"data:{mime_type};base64,{base64.b64encode(image).decode()}"
+        failures: list[str] = []
+
+        for model in self._models:
+            try:
+                identity = self._ask(model, data_url)
+            except _ModelRefusedError as refusal:
+                logger.info("vision model %s unavailable: %s", model, refusal)
+                failures.append(f"{model} ({refusal})")
+                continue
+
+            identity.model_used = model
+            return identity
+
+        raise NoVisionModelAvailableError("Every vision model failed: " + "; ".join(failures))
+
+    def _ask(self, model: str, data_url: str) -> ProductIdentity:
+        try:
+            response = self._http.post(
+                "/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {self._api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": model,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [
+                                {"type": "text", "text": _PROMPT},
+                                {"type": "image_url", "image_url": {"url": data_url}},
+                            ],
+                        }
+                    ],
+                    # Asked for explicitly, but never relied upon: support is
+                    # uneven across free models, so the reply is parsed
+                    # defensively regardless.
+                    "response_format": {"type": "json_object"},
+                },
+            )
+        except httpx.HTTPError as exc:
+            raise _ModelRefusedError(f"transport error: {exc}") from exc
+
+        if response.status_code in _FAILOVER_STATUSES:
+            raise _ModelRefusedError(f"HTTP {response.status_code}")
+
+        if response.status_code >= 400:
+            raise _ModelRefusedError(f"HTTP {response.status_code}")
+
+        try:
+            content = response.json()["choices"][0]["message"]["content"]
+            return ProductIdentity.model_validate(_extract_json(content))
+        except (KeyError, IndexError, TypeError, ValueError, ValidationError) as exc:
+            # A model that answers in prose is not usable for this, but the
+            # next one may well be.
+            raise _ModelRefusedError(f"unparseable answer: {exc}") from exc
+
+
+class _ModelRefusedError(Exception):
+    """Internal: this model did not answer, try the next one."""
