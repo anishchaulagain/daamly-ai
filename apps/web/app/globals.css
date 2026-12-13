@@ -1,0 +1,95 @@
+@import "tailwindcss";
+
+/* Bhau's palette comes from the Kathmandu market rather than a UI kit: the
+   verdigris that grows on brass weighing scales and temple roofs, the brass
+   underneath it, and the cool grey of ledger paper. Rust appears only where
+   something needs doubting -- a grey import, a missing bill, a price that
+   looks like a parsing error. */
+@theme {
+  --color-paper: #f3f4f0;
+  --color-paper-sunk: #e9ebe5;
+  --color-ink: #141f1c;
+  --color-ink-soft: #4e5c57;
+  --color-ink-faint: #7d8a85;
+
+  --color-verdigris: #1c4c44;
+  --color-verdigris-deep: #12332e;
+  --color-verdigris-lift: #2d6b60;
+
+  --color-brass: #ae8023;
+  --color-brass-bright: #d6a849;
+
+  --color-rust: #9e3f27;
+  --color-rust-soft: #c4705a;
+
+  --color-rule: #d7dad3;
+  --color-rule-dark: #2f5a52;
+
+  --font-sans: "Mukta", ui-sans-serif, system-ui, sans-serif;
+
+  --text-figure: 2.75rem;
+  --text-figure--line-height: 1;
+  --text-figure--letter-spacing: -0.02em;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-weight: 400;
+    /* Mukta sets fairly tight by default and this is a reading interface. */
+    line-height: 1.55;
+  }
+
+  /* Money is for comparing, so every figure occupies the same width however
+     many ones and sevens it contains. Columns of prices that shimmy as you
+     read down them are hard to compare, which is the only thing they are
+     for. */
+  .figures {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brass);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+
+  ::selection {
+    background: var(--color-brass-bright);
+    color: var(--color-verdigris-deep);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* The one piece of motion on the page: the spread bar draws itself once, so
+   the eye lands on the gap between the cheapest and dearest offer before it
+   reads anything else. Nothing else animates on load. */
+@keyframes draw-span {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.span-draw {
+  transform-origin: left center;
+  animation: draw-span 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
