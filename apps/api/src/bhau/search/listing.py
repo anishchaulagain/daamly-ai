@@ -95,6 +95,15 @@ class Listing:
     price_npr: int | None = None
     """Whole rupees. ``None`` means the listing stated no price."""
 
+    ean: str | None = None
+    """Exact product identifier, when the store publishes one.
+
+    The strongest matching signal available: it turns a fuzzy title comparison
+    into a lookup. Books make the case plainly -- editions, printings and
+    translations share a title, but each carries its own ISBN-13, which is an
+    EAN-13.
+    """
+
     condition: Condition = Condition.UNKNOWN
     channel: Channel = Channel.RETAIL
     seller: str | None = None
@@ -146,6 +155,8 @@ def build_listing(
     store: str,
     *,
     price_text: str = "",
+    price_npr: int | None = None,
+    ean: str | None = None,
     condition: Condition | None = None,
     channel: Channel = Channel.RETAIL,
     seller: str | None = None,
@@ -158,13 +169,19 @@ def build_listing(
     ``condition`` overrides what the title implies: a store that states it in a
     dedicated field is more reliable than a word in a product name.
     """
-    price = parse_price_npr(price_text) if is_price_disclosed(price_text) else None
+    # A numeric price given directly wins over text parsing. Stores that
+    # publish structured data state the amount as a number, where there is no
+    # currency mark, grouping or script to interpret -- and so nothing to
+    # misread.
+    if price_npr is None:
+        price_npr = parse_price_npr(price_text) if is_price_disclosed(price_text) else None
 
     return Listing(
         url=url,
         title=title,
         store=store,
-        price_npr=price,
+        price_npr=price_npr,
+        ean=ean,
         condition=condition if condition is not None else detect_condition(title),
         channel=channel,
         seller=seller,
