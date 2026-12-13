@@ -74,6 +74,23 @@ class ProductQuery:
     """
 
     @property
+    def display_name(self) -> str:
+        """What to call this product on screen.
+
+        Vision models return the brand inside the model string as often as
+        not -- "Dell Vostro 15 3520" rather than "Vostro 15 3520" -- so
+        joining brand and model naively yields "Dell Dell Vostro 15 3520".
+        Observed live on the first real scan.
+        """
+        brand = (self.brand or "").strip()
+        model = (self.model or "").strip()
+
+        if brand and model.lower().startswith(brand.lower()):
+            return model
+
+        return " ".join(part for part in (brand, model) if part)
+
+    @property
     def is_empty(self) -> bool:
         """Whether there is anything here worth searching on."""
         return not any((self.brand, self.model, self.identifiers.is_exact, self.keywords))
