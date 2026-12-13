@@ -61,6 +61,17 @@ class ModelInfo:
     def can_identify_products(self) -> bool:
         return self.is_free and self.accepts_images and self.emits_text
 
+    @property
+    def can_explain_prices(self) -> bool:
+        """Whether this model can write the Stage 6 verdict.
+
+        Text in, text out. Image input is not required and not
+        penalised -- a vision model answers a text prompt perfectly
+        well, and on a tier with eleven free models, excluding half
+        of them would mean failing whenever the other half is busy.
+        """
+        return self.is_free and self.emits_text
+
 
 def _is_free(entry: dict[str, Any]) -> bool:
     """Whether a catalog entry costs nothing to call.
@@ -116,6 +127,19 @@ def parse_catalog(payload: dict[str, Any]) -> list[ModelInfo]:
         )
 
     return models
+
+
+def select_text_models(
+    models: Iterable[ModelInfo],
+    preferences: Sequence[str] = (),
+) -> list[str]:
+    """Rank the models worth asking to explain a price table."""
+    capable = {model.id for model in models if model.can_explain_prices}
+
+    ranked = [model_id for model_id in preferences if model_id in capable]
+    ranked.extend(sorted(capable - set(ranked)))
+
+    return ranked
 
 
 def select_vision_models(

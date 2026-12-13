@@ -24,11 +24,13 @@ missing rather than inventing one.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Protocol
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
@@ -52,7 +54,10 @@ explain it, not to recompute it.
 
 Rules:
 - Never state a price, total or difference that is not in the data given.
-- Refer to listings only by their id, in a "cites" array.
+- Write for a shopper. Never mention a field name from the data -- say \
+"Rs 85,999" and "the NeoStore listing", not "total_npr 85999".
+- Name listings by their store in the prose, and put their ids in the \
+"cites" array.
 - The prices are in Nepali rupees and already include shipping where it was \
 stated.
 - Say plainly when the cheapest option is cheaper for a reason the buyer may \
@@ -78,6 +83,12 @@ Respond with ONLY a JSON object, no prose and no code fences:
   "caveats": array of strings   // what the buyer should check before paying
 }}
 """
+
+
+class ModelResolver(Protocol):
+    """Anything that can name the models worth trying, best first."""
+
+    def models(self, *, force_refresh: bool = False) -> list[str]: ...
 
 
 class VerdictError(Exception):
@@ -143,20 +154,29 @@ class Verdict:
         return bool(self.recommendation and self.cites and not self.dropped_citations)
 
 
-def _row_id(row: PricedRow) -> str:
+def row_id(row: PricedRow) -> str:
     """A short, stable handle for one row.
 
-    The model is given these rather than URLs: a URL invites the model to
-    reason about the domain in it, and the whole point is that it reasons only
-    about what the table says.
+    The model is given these rather than URLs: a URL invites it to reason
+    about the domain in one, and the point is that it reasons only about what
+    the table says.
+
+    Readable, because the model quotes these back in its recommendation and a
+    user reads the result. An earlier version used the URL's last path
+    segment, which for a search-redirect URL is forty characters of base64 --
+    and produced advice reading "buy listing AcVVfwUdHqX5ax7xhAHzZViX".
+    Store name plus a short digest of the URL keeps it both legible and
+    unique.
     """
-    return row.listing.url.rsplit("/", 1)[-1][:40] or row.listing.store
+    host = row.listing.store.split(".")[0] or "listing"
+    digest = hashlib.sha256(row.listing.url.encode()).hexdigest()[:4]
+    return f"{host}-{digest}"
 
 
 def _describe(row: PricedRow) -> dict[str, object]:
     """One row, reduced to what may be reasoned about."""
     described: dict[str, object] = {
-        "id": _row_id(row),
+        "id": row_id(row),
         "store": row.listing.store,
         "title": row.listing.title,
         "total_npr": row.landed_npr,
@@ -251,13 +271,21 @@ class VerdictClient:
     def __init__(
         self,
         api_key: str,
-        models: Sequence[str],
+        models: Sequence[str] = (),
         http: httpx.Client | None = None,
         *,
+        registry: ModelResolver | None = None,
         timeout: float = 60.0,
     ) -> None:
+        """
+        ``registry`` resolves the model list at call time instead of freezing
+        it here. Free model IDs churn -- one of the two this previously
+        hardcoded stopped existing and every request to it returned 400 -- so
+        a list fixed at construction goes stale inside a running process.
+        """
         self._api_key = api_key
         self._models = list(models)
+        self._registry = registry
         self._http = http or httpx.Client(base_url=OPENROUTER_BASE_URL, timeout=timeout)
 
     def explain(self, product: str, table: PriceTable) -> Verdict:
@@ -273,19 +301,21 @@ class VerdictClient:
             logger.info("no priced listings; skipping the verdict call")
             return Verdict()
 
+        models = self._candidates()
+
         if not self._api_key:
             raise NoVerdictModelAvailableError(
                 "No OpenRouter API key is configured, so the prices cannot be explained"
             )
 
-        if not self._models:
+        if not models:
             raise NoVerdictModelAvailableError("No verdict models are configured")
 
         prompt = build_prompt(product, table)
-        known = {_row_id(row) for row in table.rows + table.used_rows}
+        known = {row_id(row) for row in table.rows + table.used_rows}
         failures: list[str] = []
 
-        for model in self._models:
+        for model in models:
             try:
                 raw = self._ask(model, prompt)
             except _ModelRefusedError as refusal:
@@ -296,6 +326,10 @@ class VerdictClient:
             return _ground(raw, known, model)
 
         raise NoVerdictModelAvailableError("Every verdict model failed: " + "; ".join(failures))
+
+    def _candidates(self) -> list[str]:
+        """The models to try. Resolved per call when a registry is given."""
+        return self._registry.models() if self._registry is not None else list(self._models)
 
     def _ask(self, model: str, prompt: str) -> _RawVerdict:
         try:
