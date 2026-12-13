@@ -79,7 +79,14 @@ _STORAGE_LABELLED = re.compile(
 #
 # The digit group accepts both Western grouping (129,999) and South Asian lakh
 # grouping (1,29,999), because Nepali price lists use both.
-_AMOUNT = r"\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})?|\d+"
+# The grouped branch requires at least one separator, so an ungrouped number
+# cannot be partially consumed by it.
+#
+# With `*` instead of `+`, "55999" matched the first branch as "559" -- three
+# digits, zero comma groups -- and the engine stopped there, silently turning
+# a 55,999 rupee price into 559. Grouped amounts must be tried as grouped, or
+# not at all.
+_AMOUNT = r"\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?"
 _PRICE_PREFIXED = re.compile(
     rf"(?:NPR|Rs\.?|रु\.?|₹)\s*({_AMOUNT})",
     re.IGNORECASE,
@@ -149,6 +156,30 @@ def _unique[T: Hashable](values: Iterable[T]) -> list[T]:
             seen.add(value)
             out.append(value)
     return out
+
+
+def parse_price_npr(text: str) -> int | None:
+    """Read a single currency-marked price out of a fragment, in rupees.
+
+    Shares the harvester's rules, so a listing price and a quotation price are
+    parsed identically: Devanagari digits, both Western and lakh grouping, and
+    the trailing '45000/-' form all behave the same wherever they appear.
+
+    Returns ``None`` when the fragment states no price. An unmarked number is
+    never read as one -- that is how a phone number becomes a price.
+    """
+    if not text or not text.strip():
+        return None
+
+    normalised = _PERCENTAGE.sub(" ", _normalise_digits(text))
+
+    for pattern in (_PRICE_PREFIXED, _PRICE_SUFFIXED):
+        for raw in pattern.findall(normalised):
+            rupees = _to_rupees(raw)
+            if rupees is not None and rupees > 0:
+                return rupees
+
+    return None
 
 
 def harvest_tokens(text: str) -> HarvestedTokens:

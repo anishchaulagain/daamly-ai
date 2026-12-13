@@ -79,6 +79,14 @@ class TestPrices:
 
         assert 55_999 in tokens.prices_npr
 
+    def test_reads_an_ungrouped_price(self) -> None:
+        """Regression: the amount pattern used to try its grouped branch first
+        with zero separators required, so 'NPR 55999' matched as '559' -- a
+        55,999 rupee price silently read as 559."""
+        tokens = harvest_tokens("Rate: NPR 55999")
+
+        assert 55_999 in tokens.prices_npr
+
     def test_reads_lakh_grouping(self) -> None:
         """South Asian grouping puts the separator every two digits above the
         thousand. A parser written for Western grouping reads 1,29,999 as 129
