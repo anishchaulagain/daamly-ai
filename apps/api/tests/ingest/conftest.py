@@ -11,8 +11,8 @@ bytes, so a hash assertion stays stable across machines and CI runs.
 from __future__ import annotations
 
 import io
-import math
 
+import numpy as np
 import pymupdf
 import pytest
 from PIL import Image
@@ -26,42 +26,29 @@ from PIL import Image
 def gradient_image(size: tuple[int, int] = (640, 480)) -> Image.Image:
     """A smooth horizontal gradient."""
     width, height = size
-    img = Image.new("RGB", size)
-    pixels = img.load()
-    assert pixels is not None
-    for x in range(width):
-        value = int(255 * x / max(width - 1, 1))
-        for y in range(height):
-            pixels[x, y] = (value, value // 2, 255 - value)
-    return img
+    ramp = np.linspace(0, 255, width, dtype=np.uint8)
+    red = np.tile(ramp, (height, 1))
+    return Image.fromarray(np.dstack([red, red // 2, 255 - red]))
 
 
 def checkerboard_image(size: tuple[int, int] = (640, 480), square: int = 40) -> Image.Image:
     """A high-contrast checkerboard -- structurally unlike the gradient."""
     width, height = size
-    img = Image.new("RGB", size)
-    pixels = img.load()
-    assert pixels is not None
-    for x in range(width):
-        for y in range(height):
-            on = ((x // square) + (y // square)) % 2 == 0
-            pixels[x, y] = (255, 255, 255) if on else (10, 10, 10)
-    return img
+    xs = (np.arange(width) // square)[None, :]
+    ys = (np.arange(height) // square)[:, None]
+    light = (xs + ys) % 2 == 0
+    plane = np.where(light, 255, 10).astype(np.uint8)
+    return Image.fromarray(np.dstack([plane, plane, plane]))
 
 
 def rings_image(size: tuple[int, int] = (640, 480)) -> Image.Image:
     """Concentric rings -- a third distinct structure."""
     width, height = size
-    cx, cy = width / 2, height / 2
-    img = Image.new("RGB", size)
-    pixels = img.load()
-    assert pixels is not None
-    for x in range(width):
-        for y in range(height):
-            dist = math.hypot(x - cx, y - cy)
-            value = int(127 + 127 * math.sin(dist / 12))
-            pixels[x, y] = (value, 255 - value, value)
-    return img
+    ys, xs = np.ogrid[:height, :width]
+    distance = np.hypot(xs - width / 2, ys - height / 2)
+    value = (127 + 127 * np.sin(distance / 12)).astype(np.uint8)
+    value = np.broadcast_to(value, (height, width))
+    return Image.fromarray(np.dstack([value, 255 - value, value]))
 
 
 def to_png(img: Image.Image) -> bytes:
