@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A new push to a PR makes the previous run irrelevant. Cancelling it keeps
+# feedback fast and avoids queueing behind work nobody is waiting on.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Fail loudly rather than silently resolving something different from what
+  # uv.lock pins.
+  UV_FROZEN: "1"
+
+jobs:
+  api:
+    name: API (lint, types, tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      # Lint and type errors are cheaper to read than a wall of test failures,
+      # so they run first -- but each step still runs even if an earlier one
+      # fails, so one push surfaces every problem rather than one at a time.
+      - name: Lint
+        if: ${{ !cancelled() }}
+        run: uv run ruff check --output-format=github .
+
+      - name: Check formatting
+        if: ${{ !cancelled() }}
+        run: uv run ruff format --check .
+
+      - name: Type check
+        if: ${{ !cancelled() }}
+        run: uv run mypy
+
+      - name: Test
+        if: ${{ !cancelled() }}
+        run: uv run pytest -ra --durations=10
