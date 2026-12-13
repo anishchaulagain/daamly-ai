@@ -446,7 +446,7 @@ class ScanPipeline:
             session, scan, Stage.EXTRACT, StageStatus.SUCCEEDED, serde.query_to_payload(query)
         )
 
-        described = " ".join(part for part in (query.brand, query.model) if part)
+        described = query.display_name
         record(
             Stage.EXTRACT,
             StageStatus.SUCCEEDED,
@@ -515,7 +515,7 @@ class ScanPipeline:
             record(Stage.REASON, StageStatus.SKIPPED, "No priced listings to explain")
             return Verdict()
 
-        described = " ".join(part for part in (query.brand, query.model) if part)
+        described = query.display_name
 
         try:
             verdict = self._verdict.explain(described, table)
@@ -648,8 +648,11 @@ class ScanPipeline:
         outcome = match_all(query, listings) if query is not None else MatchOutcome()
         table = build_price_table(outcome)
 
+        # Ingest already reported; repeating it here would show the step
+        # twice in a progress list that is meant to read as a sequence.
         for stage in Stage:
-            record(stage, StageStatus.SKIPPED, hit.reason)
+            if stage is not Stage.INGEST:
+                record(stage, StageStatus.SKIPPED, hit.reason)
 
         logger.info("scan %s answered from cache of %s", scan.id, hit.scan_id)
 
