@@ -28,6 +28,7 @@ dependencies = [
     "paddleocr>=3.0",
     "paddlepaddle>=3.0",
     "selectolax>=0.3.21",
+    "curl-cffi>=0.7",
 ]
 
 [build-system]
