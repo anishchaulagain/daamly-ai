@@ -1,0 +1,72 @@
+# ---- Secrets ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
+
+# ---- Node ----
+node_modules/
+.next/
+out/
+build/
+dist/
+.turbo/
+*.tsbuildinfo
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+*.egg-info/
+.eggs/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# ---- ML / OCR model weights (downloaded at runtime, never committed) ----
+.paddleocr/
+models/
+*.onnx
+*.pdparams
+*.pdmodel
+
+# ---- Playwright ----
+.playwright/
+playwright-report/
+test-results/
+
+# ---- Local infra state ----
+.docker-data/
+postgres-data/
+minio-data/
+redis-data/
+searxng-data/
+
+# ---- Scraper fixtures: keep committed fixtures, ignore scratch captures ----
+**/fixtures/_scratch/
+
+# ---- Editor / OS ----
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---- Logs & temp ----
+logs/
+*.log
+tmp/
+.cache/
