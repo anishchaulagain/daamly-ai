@@ -30,6 +30,11 @@ dependencies = [
     "selectolax>=0.3.21",
     "curl-cffi>=0.7",
     "rapidfuzz>=3.9",
+    # Persistence
+    # psycopg 3 over psycopg2: it is the driver SQLAlchemy 2.x treats as
+    # current, and the binary wheel needs no local libpq on Windows.
+    "sqlalchemy>=2.0",
+    "psycopg[binary]>=3.2",
 ]
 
 [build-system]
