@@ -30,6 +30,15 @@ _MODEL_NUMBER = re.compile(
     re.IGNORECASE,
 )
 
+# A dimension or resolution: "1920 x 1080", "15.6 x 9.8 inch".
+#
+# The separating "x" sits between two numbers and reads to the model-number
+# pattern as a one-letter prefix, so "1920 x 1080" yields "X-1080". A
+# single-letter prefix cannot simply be banned -- Apple's A2338 is a real
+# model number of exactly that shape -- so the dimension itself is removed
+# before model numbers are looked for.
+_DIMENSIONS = re.compile("\\d+(?:\\.\\d+)?\\s*[x\\u00d7]\\s*\\d+(?:\\.\\d+)?", re.IGNORECASE)
+
 # Labels that precede a number which is emphatically not a product.
 #
 # A PAN or mobile number has exactly the same letters-then-digits shape as a
@@ -52,6 +61,42 @@ _NOT_A_PRODUCT_LABEL = frozenset(
         "BILL",
         "QTY",
         "NO",
+        # Specification labels. A listing reading "RAM: 16GB Storage: 512GB"
+        # offers "RAM 512" to a pattern looking for letters followed by
+        # digits, and the result is worse than finding nothing: Stage 3
+        # prefers an OCR model number over the vision model's answer, on the
+        # grounds that OCR reads what is printed rather than inferring it. A
+        # false positive here therefore *replaces* a correct identification
+        # -- observed live, where "Dell Vostro 15 3520" became "RAM-512GB"
+        # and the search was abandoned as too uncertain.
+        "RAM",
+        "ROM",
+        "SSD",
+        "HDD",
+        "DDR",
+        "EMMC",
+        "CPU",
+        "GPU",
+        "VRAM",
+        "MAH",
+        "FHD",
+        "UHD",
+        "QHD",
+        "HD",
+        "USB",
+        "HDMI",
+        "WIFI",
+        "RS",
+        "NPR",
+        "SIZE",
+        "STORAGE",
+        "MEMORY",
+        "DISPLAY",
+        "SCREEN",
+        "BATTERY",
+        "WARRANTY",
+        "TOTAL",
+        "PRICE",
     }
 )
 
@@ -189,6 +234,10 @@ def harvest_tokens(text: str) -> HarvestedTokens:
 
     normalised = _normalise_digits(text)
 
+    # Model numbers are read from text with dimensions removed; prices and
+    # capacities are not, because a dimension never looks like either.
+    for_models = _DIMENSIONS.sub(" ", normalised)
+
     # Percentages are removed before price scanning so "13% on Rs. 20,000"
     # cannot contribute 13 as an amount.
     for_prices = _PERCENTAGE.sub(" ", normalised)
@@ -209,7 +258,7 @@ def harvest_tokens(text: str) -> HarvestedTokens:
         model_numbers=_unique(
             token
             for token in (
-                match.upper().replace(" ", "-") for match in _MODEL_NUMBER.findall(normalised)
+                match.upper().replace(" ", "-") for match in _MODEL_NUMBER.findall(for_models)
             )
             if _looks_like_a_model_number(token)
         ),
