@@ -170,6 +170,28 @@ class TestRateLimiting:
         assert clock.slept == []
 
 
+class TestContentSignals:
+    def test_signals_are_read_from_the_site_robots_file(self) -> None:
+        """Surfaced from the fetcher because that is the only place robots.txt
+        is read, and re-fetching it elsewhere would double our requests
+        against sites we are trying to be light on."""
+        f = fetcher(robots=("User-agent: *\nContent-Signal: search=yes,ai-input=no\nAllow: /\n"))
+
+        f.get("https://smartdoko.com/a")
+
+        assert f.content_signals("smartdoko.com").allows_ai_input is False
+
+    def test_a_site_with_no_signal_restricts_nothing(self) -> None:
+        f = fetcher()
+        f.get("https://smartdoko.com/a")
+
+        assert f.content_signals("smartdoko.com").allows_ai_input is True
+
+    def test_signals_for_an_unvisited_host_restrict_nothing(self) -> None:
+        """Asking before fetching must not imply a restriction."""
+        assert fetcher().content_signals("never-visited.com").allows_ai_input is True
+
+
 class TestIdentification:
     def test_requests_carry_an_identifying_user_agent(self) -> None:
         """Anonymous scraping gives a site operator no way to contact us or
