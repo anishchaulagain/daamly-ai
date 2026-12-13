@@ -26,6 +26,8 @@ from urllib.parse import urlparse
 
 import httpx
 
+from .signals import ContentSignals, parse_content_signals
+
 logger = logging.getLogger(__name__)
 
 # Identifies us to site operators.
@@ -112,7 +114,20 @@ class Fetcher:
         self._sleep = sleep
 
         self._robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
+        self._signals: dict[str, ContentSignals] = {}
         self._last_request_at: dict[str, float] = {}
+
+    def content_signals(self, host: str) -> ContentSignals:
+        """What a host has published about machine use of its content.
+
+        Surfaced here because this is the only place robots.txt is read, and
+        fetching it again elsewhere would double our request count against
+        sites we are trying to be light on.
+
+        A host not yet visited returns empty signals, which grant and restrict
+        nothing -- asking before fetching must not imply a restriction.
+        """
+        return self._signals.get(host, ContentSignals())
 
     def get(self, url: str, min_tier: FetchTier = FetchTier.SIMPLE) -> FetchResult:
         """Fetch a page, escalating tiers only if refused.
@@ -216,6 +231,9 @@ class Fetcher:
             if response.status_code == 200:
                 parser = urllib.robotparser.RobotFileParser()
                 parser.parse(response.text.splitlines())
+                # Parsed from the same body, so the signals cost no extra
+                # request.
+                self._signals[host] = parse_content_signals(response.text)
         except httpx.HTTPError as exc:
             logger.info("could not read robots.txt for %s: %s", host, exc)
 
