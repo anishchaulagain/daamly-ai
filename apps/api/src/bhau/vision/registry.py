@@ -14,7 +14,7 @@ from collections.abc import Callable, Sequence
 
 import httpx
 
-from .catalog import DEFAULT_PREFERENCES, parse_catalog, select_vision_models
+from .catalog import DEFAULT_PREFERENCES, ModelInfo, parse_catalog, select_vision_models
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +37,7 @@ class ModelRegistry:
         http: httpx.Client | None = None,
         *,
         preferences: Sequence[str] = DEFAULT_PREFERENCES,
+        select: Callable[[list[ModelInfo], Sequence[str]], list[str]] = select_vision_models,
         ttl_seconds: float = CATALOG_TTL_SECONDS,
         clock: Callable[[], float] = time.monotonic,
         timeout: float = 15.0,
@@ -44,6 +45,7 @@ class ModelRegistry:
         self._api_key = api_key
         self._http = http or httpx.Client(base_url=OPENROUTER_BASE_URL, timeout=timeout)
         self._preferences = list(preferences)
+        self._select = select
         self._ttl = ttl_seconds
         self._clock = clock
 
@@ -83,17 +85,17 @@ class ModelRegistry:
             logger.warning("catalog refresh failed, keeping cached models: %s", exc)
             return
 
-        selected = select_vision_models(parse_catalog(payload), self._preferences)
+        selected = self._select(parse_catalog(payload), self._preferences)
 
         if not selected:
             # A well-formed response can still be useless -- every free vision
             # model could go paid on the same day.
-            logger.warning("catalog contained no usable vision models")
+            logger.warning("catalog contained no usable models")
             return
 
         self._cached = selected
         self._fetched_at = self._clock()
-        logger.info("resolved %d vision model(s); preferred: %s", len(selected), selected[0])
+        logger.info("resolved %d model(s); preferred: %s", len(selected), selected[0])
 
     def _fetch_catalog(self) -> dict[str, object]:
         headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}

@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from bhau.core.db import create_all, create_db_engine, create_session_factory
 from bhau.core.settings import Settings, get_settings
+from bhau.ocr.engine import PaddleEngine
 from bhau.reason.verdict import VerdictClient
 from bhau.scan.pipeline import ScanPipeline
 from bhau.search.fetch import Fetcher
@@ -32,35 +33,45 @@ from bhau.search.searxng import SearxngClient
 from bhau.search.stage import SearchStage
 from bhau.search.stores.booksmandala import BooksMandalaAdapter
 from bhau.search.stores.neostore import NeoStoreAdapter
+from bhau.vision.catalog import select_text_models
 from bhau.vision.client import VisionClient
+from bhau.vision.registry import ModelRegistry
 
 from .progress import JobRegistry
 from .routes import auth, scans
 
 logger = logging.getLogger(__name__)
 
-# The preference order the registry falls back to before it has fetched a
-# catalogue. Observed free on OpenRouter in December 2026; the registry
-# replaces them at runtime, which is the point of having one.
-FALLBACK_VISION_MODELS = [
+# Preferences, not a model list. Both registries resolve the real list from
+# OpenRouter's catalogue on boot and again every six hours, keeping these only
+# for the first call and for an outage.
+#
+# The distinction is not academic. An earlier version of this file passed a
+# fixed list straight to the clients, and one of the two ids in it --
+# deepseek/deepseek-v4:free -- had stopped existing: every verdict request
+# returned "not a valid model ID" and every scan lost its explanation. That is
+# exactly what the registry was written to prevent, and it was not plugged in.
+PREFERRED_VISION_MODELS = [
     "nvidia/nemotron-3.5-super-vl:free",
     "google/gemma-4-31b-it:free",
     "meta/muse-ember-1.1:free",
 ]
 
-FALLBACK_TEXT_MODELS = [
+PREFERRED_TEXT_MODELS = [
     "google/gemma-4-31b-it:free",
-    "deepseek/deepseek-v4:free",
+    "google/gemma-4-26b-a4b-it:free",
 ]
 
 
 def build_pipeline(settings: Settings, sessions: sessionmaker[Session]) -> ScanPipeline:
     """Wire the stages into a pipeline.
 
-    OCR is left out here on purpose. PaddleOCR loads about 130MB of models on
-    first use, and loading it at import would make every test and every boot
-    pay for a stage most requests do not reach. It is attached by the worker
-    that actually runs scans.
+    OCR is attached. ``PaddleEngine`` loads its models lazily on first use, so
+    constructing one costs nothing at boot -- and without it the capacities
+    printed on a product never reach the query, which leaves matching with no
+    variant to constrain on. A scan for a 16GB machine then rates 8GB
+    listings a 90% match, which is the precise failure Stage 5 exists to
+    prevent.
     """
     fetcher = Fetcher()
 
@@ -70,11 +81,19 @@ def build_pipeline(settings: Settings, sessions: sessionmaker[Session]) -> ScanP
         adapters=[NeoStoreAdapter(), BooksMandalaAdapter()],
     )
 
+    vision_models = ModelRegistry(settings.openrouter_api_key, preferences=PREFERRED_VISION_MODELS)
+    text_models = ModelRegistry(
+        settings.openrouter_api_key,
+        preferences=PREFERRED_TEXT_MODELS,
+        select=select_text_models,
+    )
+
     return ScanPipeline(
         sessions,
-        vision=VisionClient(settings.openrouter_api_key, FALLBACK_VISION_MODELS),
+        vision=VisionClient(settings.openrouter_api_key, registry=vision_models),
         search=search,
-        verdict=VerdictClient(settings.openrouter_api_key, FALLBACK_TEXT_MODELS)
+        ocr_engine=PaddleEngine(),
+        verdict=VerdictClient(settings.openrouter_api_key, registry=text_models)
         if settings.models_available
         else None,
         daily_limit=settings.daily_request_limit,

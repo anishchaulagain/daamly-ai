@@ -27,15 +27,29 @@ from bhau.reason.verdict import (
     VerdictAuthError,
     VerdictClient,
     build_prompt,
+    row_id,
 )
 from bhau.search.listing import Condition, Listing
 
-VERDICT_JSON = {
-    "recommendation": "Buy from neostore -- cheapest with an official warranty.",
-    "cites": ["cheap", "dear"],
-    "spread_explanation": "The cheaper listing is a grey import with no bill.",
-    "caveats": ["Confirm the warranty is Nepali, not international."],
-}
+
+def ids() -> list[str]:
+    """The ids the table actually mints.
+
+    Computed rather than written down: the id scheme is a contract between
+    the prompt and the grounding check, and a test that hardcodes one is
+    asserting a spelling instead of the contract.
+    """
+    table_ = table()
+    return [row_id(row) for row in table_.rows]
+
+
+def verdict_json(cites: list[str] | None = None) -> dict[str, Any]:
+    return {
+        "recommendation": "Buy from NeoStore -- cheapest with an official warranty.",
+        "cites": ids() if cites is None else cites,
+        "spread_explanation": "The cheaper listing is a grey import with no bill.",
+        "caveats": ["Confirm the warranty is Nepali, not international."],
+    }
 
 
 def _completion(payload: dict[str, Any] | str) -> dict[str, Any]:
@@ -120,31 +134,31 @@ class TestWhatReachesTheModel:
 class TestGrounding:
     def test_a_verdict_citing_real_listings_is_grounded(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(200, json=_completion(VERDICT_JSON))
+            return httpx.Response(200, json=_completion(verdict_json()))
 
         verdict = _client(handler).explain("iPhone 15 Pro", table())
 
         assert verdict.is_grounded
-        assert set(verdict.cites) == {"cheap", "dear"}
+        assert set(verdict.cites) == set(ids())
         assert verdict.model_used == "model-a:free"
 
     def test_an_invented_listing_is_stripped_and_recorded(self) -> None:
         """A model naming a listing that does not exist has stopped
         describing the comparison and started composing one."""
-        invented = dict(VERDICT_JSON, cites=["cheap", "daraz-999"])
+        invented = verdict_json(cites=[ids()[0], "daraz-999"])
 
         def handler(request: httpx.Request) -> httpx.Response:
             return httpx.Response(200, json=_completion(invented))
 
         verdict = _client(handler).explain("iPhone 15 Pro", table())
 
-        assert verdict.cites == ["cheap"]
+        assert verdict.cites == [ids()[0]]
         assert verdict.dropped_citations == ["daraz-999"]
 
     def test_a_verdict_with_an_invented_citation_is_not_grounded(self) -> None:
         """So the caller can show the table on its own rather than prose that
         referred to something imaginary."""
-        invented = dict(VERDICT_JSON, cites=["daraz-999"])
+        invented = verdict_json(cites=["daraz-999"])
 
         def handler(request: httpx.Request) -> httpx.Response:
             return httpx.Response(200, json=_completion(invented))
@@ -156,7 +170,7 @@ class TestGrounding:
     def test_a_recommendation_citing_nothing_is_not_grounded(self) -> None:
         """Advice about no particular listing is indistinguishable from a
         model talking around the question."""
-        vague = dict(VERDICT_JSON, cites=[])
+        vague = verdict_json(cites=[])
 
         def handler(request: httpx.Request) -> httpx.Response:
             return httpx.Response(200, json=_completion(vague))
@@ -177,7 +191,7 @@ class TestFailover:
             seen.append(model)
             if model == "model-a:free":
                 return httpx.Response(429, json={"error": "rate limited"})
-            return httpx.Response(200, json=_completion(VERDICT_JSON))
+            return httpx.Response(200, json=_completion(verdict_json()))
 
         verdict = _client(handler).explain("iPhone 15 Pro", table())
 
@@ -189,7 +203,7 @@ class TestFailover:
             model = json.loads(request.content)["model"]
             if model == "model-a:free":
                 return httpx.Response(200, json=_completion("Well, it depends on your budget!"))
-            return httpx.Response(200, json=_completion(VERDICT_JSON))
+            return httpx.Response(200, json=_completion(verdict_json()))
 
         verdict = _client(handler).explain("iPhone 15 Pro", table())
 
@@ -198,7 +212,7 @@ class TestFailover:
     def test_json_in_a_markdown_fence_is_still_read(self) -> None:
         """Models fence their JSON whatever the prompt asks. Stripping the
         fence is cheaper than spending another of 50 daily requests."""
-        fenced = f"```json\n{json.dumps(VERDICT_JSON)}\n```"
+        fenced = f"```json\n{json.dumps(verdict_json())}\n```"
 
         def handler(request: httpx.Request) -> httpx.Response:
             return httpx.Response(200, json=_completion(fenced))
@@ -242,7 +256,7 @@ class TestSpendingRequests:
         def handler(request: httpx.Request) -> httpx.Response:
             nonlocal called
             called = True
-            return httpx.Response(200, json=_completion(VERDICT_JSON))
+            return httpx.Response(200, json=_completion(verdict_json()))
 
         verdict = _client(handler).explain("iPhone 15 Pro", build_price_table(MatchOutcome()))
 
@@ -251,7 +265,7 @@ class TestSpendingRequests:
 
     def test_no_configured_models_is_an_error_not_a_silent_pass(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(200, json=_completion(VERDICT_JSON))
+            return httpx.Response(200, json=_completion(verdict_json()))
 
         with pytest.raises(NoVerdictModelAvailableError):
             _client(handler, models=[]).explain("iPhone 15 Pro", table())
@@ -263,7 +277,7 @@ class TestRequestShape:
 
         def handler(request: httpx.Request) -> httpx.Response:
             captured.update(json.loads(request.content))
-            return httpx.Response(200, json=_completion(VERDICT_JSON))
+            return httpx.Response(200, json=_completion(verdict_json()))
 
         _client(handler).explain("iPhone 15 Pro", table())
 

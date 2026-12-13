@@ -23,7 +23,7 @@ from bhau.core.quota import Allowance
 from bhau.match.match import MatchVerdict
 from bhau.reason.drivers import DriverEvidence, PriceDriver
 from bhau.reason.stats import PricedRow, PriceSummary, PriceTable
-from bhau.reason.verdict import Verdict
+from bhau.reason.verdict import Verdict, row_id
 from bhau.search.listing import Condition
 
 
@@ -132,10 +132,11 @@ class RowResponse(Camel):
     @classmethod
     def of(cls, row: PricedRow) -> RowResponse:
         return cls(
-            # The last path segment, which is what the verdict stage cites.
-            # Using the URL itself would put a link in every citation and
-            # invite the model to reason about the domain in it.
-            id=row.listing.url.rsplit("/", 1)[-1][:40] or row.listing.store,
+            # The same function the verdict stage cites by, so a citation
+            # resolves to a row the dashboard can highlight. Two
+            # implementations of one rule would drift the first time either
+            # changed.
+            id=row_id(row),
             store=row.listing.store,
             title=row.listing.title,
             url=row.listing.url,

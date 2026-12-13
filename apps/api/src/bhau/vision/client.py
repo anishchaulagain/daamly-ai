@@ -14,6 +14,7 @@ import json
 import logging
 import re
 from collections.abc import Sequence
+from typing import Protocol
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
@@ -52,6 +53,12 @@ in the image -- say null instead. An honest null is more useful than a \
 plausible invention, because a wrong model number sends the price search after \
 the wrong product.
 """
+
+
+class ModelResolver(Protocol):
+    """Anything that can name the models worth trying, best first."""
+
+    def models(self, *, force_refresh: bool = False) -> list[str]: ...
 
 
 class VisionError(Exception):
@@ -118,13 +125,21 @@ class VisionClient:
     def __init__(
         self,
         api_key: str,
-        models: Sequence[str],
+        models: Sequence[str] = (),
         http: httpx.Client | None = None,
         *,
+        registry: ModelResolver | None = None,
         timeout: float = 60.0,
     ) -> None:
+        """
+        ``registry`` resolves the model list at call time instead of freezing
+        it here. Free model IDs churn -- one of the two this previously
+        hardcoded stopped existing and every request to it returned 400 -- so
+        a list fixed at construction goes stale inside a running process.
+        """
         self._api_key = api_key
         self._models = list(models)
+        self._registry = registry
         self._http = http or httpx.Client(base_url=OPENROUTER_BASE_URL, timeout=timeout)
 
     def identify(self, image: bytes, mime_type: str = "image/jpeg") -> ProductIdentity:
@@ -135,6 +150,8 @@ class VisionClient:
         Raises:
             NoVisionModelAvailableError: no model produced a usable answer.
         """
+        models = self._candidates()
+
         if not self._api_key:
             # Without this the request goes out with "Bearer " and httpx
             # rejects it as a malformed header -- so a missing environment
@@ -144,13 +161,13 @@ class VisionClient:
                 "No OpenRouter API key is configured, so products cannot be identified"
             )
 
-        if not self._models:
+        if not models:
             raise NoVisionModelAvailableError("No vision models are configured")
 
         data_url = f"data:{mime_type};base64,{base64.b64encode(image).decode()}"
         failures: list[str] = []
 
-        for model in self._models:
+        for model in models:
             try:
                 identity = self._ask(model, data_url)
             except _ModelRefusedError as refusal:
@@ -162,6 +179,14 @@ class VisionClient:
             return identity
 
         raise NoVisionModelAvailableError("Every vision model failed: " + "; ".join(failures))
+
+    def _candidates(self) -> list[str]:
+        """The models to try, newest answer first.
+
+        The registry caches its catalogue, so this is a dictionary lookup on
+        all but the first call after its TTL expires.
+        """
+        return self._registry.models() if self._registry is not None else list(self._models)
 
     def _ask(self, model: str, data_url: str) -> ProductIdentity:
         try:
