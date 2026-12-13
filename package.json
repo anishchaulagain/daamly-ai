@@ -24,6 +24,9 @@
     "infra:down": "docker compose -f infra/docker-compose.yml down",
     "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",
     "check": "npm run api:lint && npm run api:typecheck && npm run api:test && npm run web:typecheck",
-    "web:typecheck": "npm run typecheck --workspace=@bhau/web"
+    "web:typecheck": "npm run typecheck --workspace=@bhau/web",
+    "api:schema": "uv run python scripts/export-openapi.py",
+    "web:types": "npx openapi-typescript packages/api-schema/openapi.json -o apps/web/lib/api/schema.d.ts",
+    "schema": "npm run api:schema && npm run web:types"
   }
 }
