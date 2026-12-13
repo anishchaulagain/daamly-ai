@@ -32,6 +32,31 @@ uv run mypy                       # type-check
 uv run uvicorn bhau.main:app --reload --app-dir apps/api/src
 ```
 
+## OCR setup
+
+PaddleOCR downloads its PP-OCR models on first use (~130MB). By default they
+land in `~/.paddlex`, which is the wrong drive if your system disk is tight:
+
+```bash
+# Windows
+setx PADDLE_PDX_CACHE_HOME "D:\.cache\paddlex"
+
+# macOS / Linux
+export PADDLE_PDX_CACHE_HOME=~/.cache/paddlex
+```
+
+**MKLDNN must stay disabled.** `PaddleEngine` sets `enable_mkldnn=False`, and
+that is not a performance preference. With oneDNN enabled, paddle 3.x raises
+`ConvertPirAttribute2RuntimeAttribute not support
+[pir::ArrayAttribute<pir::DoubleAttribute>]` during text detection on Windows
+CPU builds, and inference fails outright.
+
+Integration tests load the real models and are deselected by default:
+
+```bash
+uv run pytest -m integration
+```
+
 ## Design notes
 
 **The ingest stage is pure.** It takes bytes and returns a result; it performs no I/O of its own. Object storage and the database are injected at the edge. This keeps the whole stage testable offline with no containers running, which is why its tests execute in milliseconds.
