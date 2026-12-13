@@ -1,6 +1,6 @@
-"""Fixtures for the persistence layer.
+"""Database fixtures, shared by every suite that persists anything.
 
-Every test here runs against in-memory SQLite. That is a deliberate trade:
+Every test using these runs against in-memory SQLite. That is a deliberate trade:
 these tests run on every save, and a suite that needs a Postgres container
 running is a suite that gets skipped. The models use dialect-neutral column
 types precisely so this works -- ``JSONB`` on Postgres, plain JSON here.
