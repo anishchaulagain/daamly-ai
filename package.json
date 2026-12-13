@@ -1,0 +1,28 @@
+{
+  "name": "bhau",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Product discovery and price intelligence for Nepal",
+  "license": "MIT",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "api:dev": "uv run uvicorn bhau.main:app --reload --app-dir apps/api/src",
+    "api:test": "uv run pytest",
+    "api:test:watch": "uv run pytest -f",
+    "api:lint": "uv run ruff check .",
+    "api:format": "uv run ruff format .",
+    "api:typecheck": "uv run mypy",
+    "web:dev": "npm run dev --workspace=@bhau/web",
+    "web:build": "npm run build --workspace=@bhau/web",
+    "infra:up": "docker compose -f infra/docker-compose.yml up -d",
+    "infra:down": "docker compose -f infra/docker-compose.yml down",
+    "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",
+    "check": "npm run api:lint && npm run api:typecheck && npm run api:test"
+  }
+}
