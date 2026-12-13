@@ -1,0 +1,259 @@
+<div align="center">
+
+# भाउ · Bhau
+
+### Product Discovery & Price Intelligence for Nepal
+
+*Photograph a product. Find out where to buy it in Nepal, and what it should actually cost.*
+
+[![Status](https://img.shields.io/badge/status-in%20development-blue)](#roadmap)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.12-3776AB)](https://www.python.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-15-black)](https://nextjs.org/)
+
+</div>
+
+---
+
+> **भाउ कति?** — *"Bhau kati?"* — "What's the rate?"
+> The first question in every Nepali market transaction. That's the whole product.
+
+---
+
+## The problem
+
+A Nepali shopper who sees a product — in a shop, in a friend's hand, in a PDF quotation, in a Facebook post — has no reliable way to answer *"where can I buy this, and who actually has the best price?"*
+
+The market is fragmented across channels that no existing tool unifies:
+
+| Channel | Players |
+|---|---|
+| **Marketplaces** | Daraz (dominant), Hamrobazaar (new + used classifieds) |
+| **D2C retailers** | SmartDoko, Oliz Store, NeoStore, ITTI, Jeevee, BooksMandala, Muncha |
+| **Social commerce** | Facebook pages & groups, Instagram shops, TikTok Shop — **growing 30–40% annually** |
+
+Price spreads for an *identical* SKU routinely hit **20–40%**, driven by:
+
+- official warranty vs grey/international import stock
+- new vs used
+- VAT-bill vs no-bill pricing
+- inside-valley vs outside-valley delivery
+- and plain variant confusion — 128GB vs 256GB listed under near-identical titles
+
+## What Bhau does
+
+Upload an **image, PDF, or screenshot**. Bhau identifies the product, finds every place it's sold in Nepal, normalizes the prices, and explains — in plain language — why they differ and which deal is genuinely best.
+
+```
+┌─────────────┐
+│ photo / PDF │
+└──────┬──────┘
+       │
+       ▼
+  ① Vision model identifies the product
+  ② PaddleOCR pulls visible text, model numbers, barcodes
+  ③ Metadata fusion → canonical ProductQuery
+  ④ SearXNG + store adapters sweep Nepali retail & social
+  ⑤ Matching decides which listings are the SAME product
+  ⑥ LLM explains the price spread, recommends the best deal
+       │
+       ▼
+┌──────────────────────────┐
+│  your personal dashboard │
+└──────────────────────────┘
+```
+
+## What makes it different
+
+[`paisabachau.com`](https://paisabachau.com) already does basic Nepali price comparison. Three things separate Bhau:
+
+1. **Image/PDF input.** You photograph the thing — you don't type its name. Most people don't know the exact model string.
+2. **Match confidence as a first-class output.** We show *why* two listings are the same product, and refuse to blend variants. A comparison table that silently prices a 128GB against a 256GB is worse than no table at all.
+3. **Social commerce coverage** — the channel everyone else ignores because it's hard — approached through a legally defensible path rather than brute-force scraping.
+
+---
+
+## How it works
+
+Seven stages, each a separately-retryable job that persists its own output. A failure in stage 5 never re-runs the expensive vision call from stage 1.
+
+### ① Ingest
+Accepts `image/*`, PDF, and HEIC. PDFs have their **embedded text layer extracted first** — free and perfectly accurate — so digital quotations skip OCR entirely. Images are EXIF-rotated, stripped of metadata, and resized.
+
+Every upload is fingerprinted with a **perceptual hash**, so a duplicate or near-duplicate returns a cached result without spending an API request.
+
+### ② Computer vision — identify the product
+An open-weight vision-language model returns structured JSON: brand, product type, model guess, color, visible logos, condition, and per-field confidence.
+
+Model IDs are **resolved at runtime**, never hardcoded — free model availability churns constantly, so the registry queries the live model list, filters for free + image-capable, and fails over down a preference chain.
+
+### ③ OCR — PaddleOCR
+PP-OCRv5 runs **locally on CPU** — no quota, no cost, unlimited — with English and Devanagari recognition, since Nepali quotations and shop signage mix both.
+
+Barcode decoding runs alongside. **An EAN/UPC turns matching from fuzzy into exact** — the single highest-value signal in the entire pipeline when one is present.
+
+### ④ Metadata extraction
+Vision output, OCR tokens, and filename are fused into a canonical `ProductQuery` — brand, model, variant (storage/RAM/color/size), identifiers, and a ranked set of Nepal-flavoured search strings.
+
+When a key field is low-confidence, **the UI pauses and asks you to confirm before searching.** Cheap, and it improves results more than any model upgrade would.
+
+### ⑤ Search & discovery
+Two lanes run concurrently:
+
+- **SearXNG** — self-hosted metasearch, JSON API, no key, no per-query bill. Finds products on sites we never wrote an adapter for.
+- **Store adapters** — purpose-built parsers for each Nepali retailer, with **tiered fetching** (`httpx` → `curl_cffi` → `Playwright`) because modern anti-bot fingerprints TLS before JavaScript ever runs.
+
+All prices normalize to integer paisa NPR, handling both `1,29,999` lakh grouping and `129,999`.
+
+### ⑥ Matching — *is this actually the same product?*
+The correctness core. Four signals, cheapest first:
+
+| Signal | Method |
+|---|---|
+| **Deterministic** | EAN/UPC/MPN exact match → confidence 1.0, short-circuit |
+| **Lexical** | Fuzzy title match + model-number match + **variant constraint check** |
+| **Semantic** | pgvector cosine over local embeddings |
+| **Rerank** | Cross-encoder over the top 20 only |
+
+A conflicting storage/RAM/color is a **variant mismatch, never a match**. Results bucket into **Exact / Likely / Variant / Rejected** — only Exact and Likely enter the main price table, each with a confidence badge and a "why this matched" expander.
+
+### ⑦ Price intelligence
+Statistics are **computed, not generated**: min/median/max, spread %, outlier flags, landed cost including shipping, delta-vs-best per row.
+
+The LLM receives **only the structured table** — never raw HTML — must cite listing IDs, and explains the spread using the Nepal-specific drivers above.
+
+---
+
+## Social commerce
+
+Nepal's social commerce grows 30–40% a year, and for many categories it *is* the market. It's also the hardest channel to access legitimately, so the approach is tiered by legal risk:
+
+**Tier S1 — Publicly indexed content.** Search engines index public Facebook page posts, Instagram posts, and TikTok videos. We reach them logged-out via SearXNG and read Open Graph meta tags. No login, no session cookies, no Meta API.
+
+**Tier S2 — Official APIs where they genuinely exist.** TikTok Shop is live in Nepal and has a real sanctioned data path. Instagram and Facebook Graph APIs work only for accounts that connect to us — which is Tier S3.
+
+**Tier S3 — Merchant opt-in.** Since **18 August 2026**, Nepal's Electronic Commerce Act 2081 requires every seller — explicitly including Facebook, Instagram, and TikTok sellers — to register on the Department of Commerce portal. That creates both a registry of legitimate social sellers *and* a compliance incentive for them to be discoverable. Merchants claim their shop, connect via official OAuth, and their inventory becomes first-party structured data.
+
+### Not doing
+
+Logged-in scraping, cookie/session reuse, automated Facebook Marketplace collection, or purchasing scraped datasets. **Facebook Marketplace has no sanctioned access route at any tier** — no API, deliberately excluded from Graph — so it is out of scope rather than attempted.
+
+### Social data, handled honestly
+
+Social listings are structurally messier than retail, and pretending otherwise produces confidently wrong prices:
+
+| Reality | Handling |
+|---|---|
+| Sellers write *"price inbox"* / *"इनबक्स गर्नुहोस्"* instead of a number | Render **"Price on request"**. Never infer a number. |
+| Price sits in comments, not the caption | Capture when publicly visible, else flag undisclosed |
+| Posts go stale — a 2023 price is meaningless | Decay confidence with age, show a freshness badge |
+| No structured variant data | Can reach *Likely*, **never** *Exact* without a model string |
+
+**Social results render in their own panel, never blended into the verified retail price table.** They answer "where can I get this"; retail listings anchor "what should it cost".
+
+---
+
+## Tech stack
+
+Open-source-model-first and zero-marginal-cost by design.
+
+| Layer | Choice | Why |
+|---|---|---|
+| **Vision** | Open-weight VLMs via OpenRouter free tier | No GPU required, swappable, no lock-in |
+| **OCR** | PaddleOCR PP-OCRv5 (local, CPU) | Free, unlimited, Devanagari support |
+| **Search** | Self-hosted SearXNG | No API key, no per-query bill |
+| **Embeddings** | BGE-M3 via sentence-transformers (local) | Unlimited, doesn't consume API quota |
+| **Backend** | FastAPI · Python 3.12 · Celery | Where the OCR/scraping/ML ecosystem lives |
+| **Frontend** | Next.js 15 · TypeScript · Tailwind · shadcn/ui | App Router, server components |
+| **Data** | PostgreSQL + pgvector · Redis · MinIO | Vector search alongside relational data |
+
+### Architecture
+
+```
+bhau/
+├─ apps/
+│  ├─ web/                    Next.js 15 · App Router · TS · Tailwind
+│  └─ api/                    FastAPI (Python 3.12)
+│     ├─ app/
+│     │  ├─ ingest/           upload, PDF→images, perceptual hashing
+│     │  ├─ vision/           OpenRouter client + runtime model registry
+│     │  ├─ ocr/              PaddleOCR + barcode decode
+│     │  ├─ extract/          vision+OCR fusion → ProductQuery
+│     │  ├─ search/           SearXNG · retail adapters · social adapters
+│     │  ├─ match/            identifiers → lexical → semantic → rerank
+│     │  ├─ reason/           LLM price-difference explainer
+│     │  └─ core/             db, auth, quota, SSE, rate limiting
+│     └─ worker/              Celery tasks, one per pipeline stage
+├─ packages/schemas/          JSON Schema → generated TS + Pydantic types
+└─ infra/                     docker-compose: postgres+pgvector, redis,
+                              searxng, minio
+```
+
+---
+
+## Getting started
+
+> **Status:** Phase 1 in progress. These steps become functional as the vertical slice lands.
+
+**Prerequisites:** Docker, Node 22+, Python 3.12+, [uv](https://docs.astral.sh/uv/)
+
+```bash
+git clone https://github.com/anishchaulagain/product-discovery-and-price-intelligence-system.git
+cd product-discovery-and-price-intelligence-system
+
+cp .env.example .env     # add your OpenRouter API key
+docker compose -f infra/docker-compose.yml up -d
+
+cd apps/api && uv sync && uv run uvicorn app.main:app --reload
+cd apps/web && npm install && npm run dev
+```
+
+### A note on API limits
+
+OpenRouter's free tier allows **20 requests/minute and 50 requests/day** until $10 of lifetime credits is purchased, after which the daily cap rises to 1,000. This is the single tightest constraint on the system, which is why perceptual-hash caching, per-user quotas, and bring-your-own-key support are built in from the start rather than bolted on.
+
+---
+
+## Roadmap
+
+| Phase | Scope | Status |
+|---|---|---|
+| **1** | Vertical slice — upload → vision → OCR → one store → comparison table | 🔨 In progress |
+| **2** | Retail breadth — SearXNG, tiered fetcher, Hamrobazaar/Oliz/NeoStore/ITTI, then Daraz | ⬜ Planned |
+| **3** | Matching quality — pgvector, variant constraints, rerank, confidence buckets | ⬜ Planned |
+| **4** | Users & dashboard — auth, SSE progress, scan history, quotas | ⬜ Planned |
+| **5** | Social commerce — Tier S1 → TikTok Shop → merchant portal | ⬜ Planned |
+| **6** | Intelligence & durability — verdict panel, price history, scraper health | ⬜ Planned |
+
+**Phase 1 deliberately front-loads the two hardest problems — anti-bot fetching and product matching — rather than meeting them at the end.**
+
+**Daraz is scheduled last in Phase 2** despite being the largest catalog: it's the hardest anti-bot target, and sequencing it first would block everything behind it.
+
+---
+
+## Development
+
+Built test-first. Every scraper has committed HTML fixtures so parser tests run offline and **selector drift fails a test rather than silently returning zero results** — the classic scraper failure mode.
+
+The matching module is gated on a labelled golden set of known product pairs, targeting **≥90% precision** on Exact+Likely matches. A wrong match costs far more user trust than a missed one.
+
+```bash
+cd apps/api && uv run pytest        # backend
+cd apps/web && npm test             # frontend
+```
+
+---
+
+## Scraping conduct
+
+Public pages only · `robots.txt` respected · rate-limited per domain · identifying user-agent · no authentication-walled content · responses cached 24h · **always links out to the seller**. The goal is to send traffic to Nepali retailers, not to replace them.
+
+---
+
+## Documentation
+
+**[`PLAN.md`](PLAN.md)** — the full technical plan: data model, per-stage detail, build phases, verification strategy, risk register, and the research sources behind every decision.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
