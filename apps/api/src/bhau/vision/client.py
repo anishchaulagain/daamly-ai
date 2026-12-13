@@ -54,8 +54,29 @@ the wrong product.
 """
 
 
-class NoVisionModelAvailableError(Exception):
+class VisionError(Exception):
+    """Base class for vision stage failures."""
+
+
+class NoVisionModelAvailableError(VisionError):
     """Every candidate model refused or failed."""
+
+
+class VisionAuthError(VisionError):
+    """The API key was rejected.
+
+    Raised immediately rather than failing over. Every model shares the same
+    credential, so retrying them all wastes attempts and reports 'every vision
+    model failed' when the real fault is one wrong environment variable.
+    """
+
+
+class VisionRequestError(VisionError):
+    """The request itself was rejected as malformed.
+
+    Also not retried: another model will reject an identical request
+    identically, so failing over only burns the daily allowance.
+    """
 
 
 class ProductIdentity(BaseModel):
@@ -161,11 +182,19 @@ class VisionClient:
         except httpx.HTTPError as exc:
             raise _ModelRefusedError(f"transport error: {exc}") from exc
 
+        # Distinguish "this model won't answer" from "nothing will answer".
+        # Only the former is worth another attempt.
+        if response.status_code in (401, 403):
+            raise VisionAuthError(f"OpenRouter rejected the API key (HTTP {response.status_code})")
+
         if response.status_code in _FAILOVER_STATUSES:
             raise _ModelRefusedError(f"HTTP {response.status_code}")
 
         if response.status_code >= 400:
-            raise _ModelRefusedError(f"HTTP {response.status_code}")
+            raise VisionRequestError(
+                f"OpenRouter rejected the request (HTTP {response.status_code}): "
+                f"{response.text[:200]}"
+            )
 
         try:
             content = response.json()["choices"][0]["message"]["content"]

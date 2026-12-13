@@ -20,7 +20,9 @@ import httpx
 import pytest
 from bhau.vision.client import (
     NoVisionModelAvailableError,
+    VisionAuthError,
     VisionClient,
+    VisionRequestError,
 )
 
 IMAGE = b"\xff\xd8\xff-pretend-this-is-a-jpeg"
@@ -184,3 +186,37 @@ def test_no_configured_models_raises_rather_than_calling_out() -> None:
 
     with pytest.raises(NoVisionModelAvailableError):
         _client(handler, models=[]).identify(IMAGE)
+
+
+def test_bad_api_key_fails_fast_instead_of_blaming_the_models() -> None:
+    """An auth failure is not a model problem.
+
+    Falling over through every model on a 401 wastes attempts and produces
+    'every vision model failed', which sends you debugging model availability
+    when the actual fault is one wrong environment variable.
+    """
+    attempted: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempted.append(json.loads(request.content)["model"])
+        return httpx.Response(401, json={"error": {"message": "invalid api key"}})
+
+    with pytest.raises(VisionAuthError):
+        _client(handler).identify(IMAGE)
+
+    assert attempted == ["model-a:free"], "should not have tried the second model"
+
+
+def test_malformed_request_is_not_retried_against_every_model() -> None:
+    """A 400 means we built the request wrong. Another model will reject it
+    identically, so retrying just burns the daily allowance."""
+    attempted: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempted.append(json.loads(request.content)["model"])
+        return httpx.Response(400, json={"error": {"message": "bad request"}})
+
+    with pytest.raises(VisionRequestError):
+        _client(handler).identify(IMAGE)
+
+    assert attempted == ["model-a:free"]
