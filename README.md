@@ -246,7 +246,24 @@ cd apps/web && npm test             # frontend
 
 ## Scraping conduct
 
-Public pages only · `robots.txt` respected · rate-limited per domain · identifying user-agent · no authentication-walled content · responses cached 24h · **always links out to the seller**. The goal is to send traffic to Nepali retailers, not to replace them.
+Public pages only · `robots.txt` respected per path · rate-limited per domain · identifying user-agent (`BhauBot`) · no authentication-walled content · **always links out to the seller**. The goal is to send traffic to Nepali retailers, not to replace them.
+
+**Content Signals are honoured.** Nepali retailers behind Cloudflare publish machine-readable permissions alongside their crawl rules:
+
+```
+Content-Signal: search=yes, ai-train=no, use=reference
+```
+
+That is exactly the use this project makes of them — indexing, short excerpts, and linking back — and it is enforced in code rather than assumed:
+
+| Signal | Our behaviour |
+|---|---|
+| `search=yes` | Index and return hyperlinks with short excerpts |
+| `ai-train=no` | We never train on scraped content |
+| `ai-input=no` | That site is **excluded from the LLM explainer prompt** |
+| `use=reference` | Every listing links back to the seller |
+
+An *absent* signal means the operator neither grants nor restricts, and is treated as such. Reading silence as refusal would mean declining the great majority of sites, which publish nothing at all.
 
 ---
 
