@@ -150,6 +150,35 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(default=_now)
 
 
+class ApiSession(Base, Owned):
+    """A live login.
+
+    Inherits ``Owned`` like every other table holding user data, which has one
+    consequence worth stating: resolving a token must happen on an *unscoped*
+    database session. Scoping is by user, and this is the lookup that
+    establishes which user -- a scoped session would need the answer to find
+    it. :func:`bhau.core.auth.resolve_session` is the only place that is true,
+    and it says so.
+    """
+
+    __tablename__ = "api_sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    """SHA-256 of the token. The token itself is never stored, so a copy of
+    this table grants nobody a session."""
+
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(default=None)
+    """Set on sign-out. Separate from deletion so "this session ended" and
+    "this session never existed" stay distinguishable while debugging."""
+
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+    user_agent: Mapped[str | None] = mapped_column(String(255), default=None)
+    """Shown on a sessions list so somebody can recognise a device they do
+    not expect to see."""
+
+
 class Upload(Base, Owned):
     """A file someone sent us, stored once however many times it is sent.
 
