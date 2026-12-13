@@ -66,9 +66,7 @@ def test_recompressed_upload_is_treated_as_a_duplicate() -> None:
     )
 
 
-def test_different_products_are_not_duplicates(
-    gradient_png: bytes, rings_png: bytes
-) -> None:
+def test_different_products_are_not_duplicates(gradient_png: bytes, rings_png: bytes) -> None:
     assert not is_near_duplicate(
         perceptual_hash(gradient_png),
         perceptual_hash(rings_png),
