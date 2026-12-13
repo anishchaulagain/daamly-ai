@@ -1,0 +1,76 @@
+# uv workspace root.
+#
+# This file intentionally declares no [project] table: it is a *virtual*
+# workspace root. It exists to resolve all Python services against one
+# lockfile and one shared virtualenv, so the API and the Celery worker can
+# never drift onto different versions of pymupdf, pillow or pydantic.
+#
+# Add each new Python service to `members` below.
+
+[tool.uv.workspace]
+members = ["apps/api"]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.8",
+    "mypy>=1.13",
+]
+
+# ---------------------------------------------------------------------------
+# Shared tooling config. Service-specific overrides live in the service's own
+# pyproject.toml; everything common is defined once, here.
+# ---------------------------------------------------------------------------
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes
+    "I",        # isort
+    "N",        # pep8-naming
+    "UP",       # pyupgrade
+    "B",        # flake8-bugbear
+    "SIM",      # flake8-simplify
+    "RUF",      # ruff-specific
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests may shadow builtins and use assert-heavy style.
+"**/tests/**" = ["S101"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+mypy_path = ["apps/api/src"]
+files = ["apps/api/src", "apps/api/tests"]
+explicit_package_bases = true
+
+# pymupdf ships a py.typed marker but leaves most of its API untyped, so
+# strict mode rejects every call into it. Exempt the calls themselves rather
+# than relaxing strictness for our own code.
+untyped_calls_exclude = ["pymupdf"]
+
+# Third-party packages without bundled type stubs.
+[[tool.mypy.overrides]]
+module = ["pymupdf.*", "fitz.*", "imagehash.*", "pillow_heif.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["apps/api/tests"]
+addopts = [
+    "--strict-markers",
+    "--strict-config",
+    "-ra",
+]
+markers = [
+    "integration: requires external services (network, database, object storage)",
+]
