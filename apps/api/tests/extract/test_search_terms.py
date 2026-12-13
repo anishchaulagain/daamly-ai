@@ -10,8 +10,8 @@ stage's problem.
 
 from __future__ import annotations
 
-from bhau.extract.search_terms import NEPAL_SITES, build_query_strings
 from bhau.extract.query import Identifiers, ProductQuery, Variant
+from bhau.extract.search_terms import NEPAL_SITES, build_query_strings
 
 
 def query(**overrides: object) -> ProductQuery:
