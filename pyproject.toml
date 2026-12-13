@@ -71,6 +71,8 @@ module = [
     "pillow_heif.*",
     "zxingcpp.*",
     "barcode.*",
+    "paddleocr.*",
+    "paddle.*",
 ]
 ignore_missing_imports = true
 
@@ -80,7 +82,12 @@ addopts = [
     "--strict-markers",
     "--strict-config",
     "-ra",
+    # Integration tests are opt-in. They load ~130MB of OCR models and take
+    # over a minute, which is the wrong default for a suite meant to be run on
+    # every save. Run them with:  uv run pytest -m integration
+    "-m",
+    "not integration",
 ]
 markers = [
-    "integration: requires external services (network, database, object storage)",
+    "integration: loads real models or reaches external services; slow, opt-in",
 ]
