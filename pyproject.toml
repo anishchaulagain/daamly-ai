@@ -50,9 +50,18 @@ select = [
 python_version = "3.12"
 strict = true
 warn_unreachable = true
+mypy_path = ["apps/api/src"]
+files = ["apps/api/src", "apps/api/tests"]
+explicit_package_bases = true
+
+# pymupdf ships a py.typed marker but leaves most of its API untyped, so
+# strict mode rejects every call into it. Exempt the calls themselves rather
+# than relaxing strictness for our own code.
+untyped_calls_exclude = ["pymupdf"]
+
 # Third-party packages without bundled type stubs.
 [[tool.mypy.overrides]]
-module = ["fitz.*", "imagehash.*", "pillow_heif.*"]
+module = ["pymupdf.*", "fitz.*", "imagehash.*", "pillow_heif.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
