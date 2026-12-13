@@ -33,7 +33,7 @@ MAX_RENDERED_PAGES = 20
 MIN_TEXT_CHARS_PER_PAGE = 32
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, repr=False)
 class PdfPage:
     """One page, either read or rendered."""
 
@@ -45,6 +45,14 @@ class PdfPage:
     @property
     def needs_ocr(self) -> bool:
         return len(self.text.strip()) < MIN_TEXT_CHARS_PER_PAGE
+
+    def __repr__(self) -> str:
+        # Summarise the render rather than printing it. The default dataclass
+        # repr dumps the full PNG, which buries any failing assertion under
+        # kilobytes of binary.
+        image = f"<{len(self.image)} bytes>" if self.image is not None else "None"
+        preview = self.text[:40] + ("..." if len(self.text) > 40 else "")
+        return f"PdfPage(number={self.number}, text={preview!r}, image={image})"
 
 
 @dataclass(frozen=True, slots=True)
