@@ -1,66 +1,100 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { watchScan } from "@/lib/api/client";
+import type { Job, ScanProgress } from "@/lib/api/client";
 
 /**
  * Starting a scan.
  *
- * The page is a single question -- what is this? -- so it is a single target.
- * The stages below it are shown before anything is uploaded rather than
- * appearing one by one, because a scan takes the better part of a minute and
- * somebody watching a blank screen does not know whether it is working. Seven
- * named steps say what is happening and roughly how much is left.
+ * The page is a single question — what is this? — so it is a single target.
+ * The stages are listed before anything is uploaded rather than appearing one
+ * by one: a scan takes the better part of a minute, and somebody watching a
+ * blank screen does not know whether it is working. Seven named steps say
+ * what is happening and roughly how much is left.
+ *
+ * The upload goes to this app's own route rather than to the API, so the
+ * session token stays in a cookie no script here can read.
  */
 
 const STAGES = [
-  { stage: "Read the file", detail: "Rotate, resize, fingerprint" },
-  { stage: "Identify the product", detail: "One vision model call" },
-  { stage: "Read the text on it", detail: "Model numbers, prices, barcodes" },
-  { stage: "Describe what to look for", detail: "Brand, model, configuration" },
-  { stage: "Search Nepali sellers", detail: "Marketplaces and retailers" },
-  { stage: "Check they are the same product", detail: "Identifiers, then titles" },
-  { stage: "Compare and explain", detail: "Spread, drivers, best deal" },
+  { key: "ingest", label: "Read the file", detail: "Rotate, resize, fingerprint" },
+  { key: "vision", label: "Identify the product", detail: "One vision model call" },
+  { key: "ocr", label: "Read the text on it", detail: "Model numbers, prices, barcodes" },
+  { key: "extract", label: "Describe what to look for", detail: "Brand, model, configuration" },
+  { key: "search", label: "Search Nepali sellers", detail: "Marketplaces and retailers" },
+  { key: "match", label: "Check they are the same product", detail: "Identifiers, then titles" },
+  { key: "reason", label: "Compare and explain", detail: "Spread, drivers, best deal" },
 ] as const;
+
+type Progress = { stage: string; detail: string; status: string };
 
 export default function NewScan() {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
+  const stopWatching = useRef<(() => void) | null>(null);
+
   const [over, setOver] = useState(false);
   const [running, setRunning] = useState(false);
-  const [reached, setReached] = useState(-1);
+  const [seen, setSeen] = useState<Progress[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
-  function start() {
+  // A scan page left open would hold the stream until the scan ends.
+  useEffect(() => () => stopWatching.current?.(), []);
+
+  async function start(file: File) {
     if (running) return;
+
     setRunning(true);
+    setError(null);
+    setSeen([]);
 
-    // Stands in for the SSE stream until the API has routes. The cadence is
-    // roughly what the real stages cost: the vision call and the search are
-    // the slow ones.
-    const pace = [500, 2600, 1400, 700, 3400, 900, 2200];
-    let step = 0;
+    const form = new FormData();
+    form.append("file", file);
 
-    const next = () => {
-      setReached(step);
-      if (step === STAGES.length - 1) {
-        setTimeout(() => router.push("/scan/vostro-3520"), 600);
-        return;
-      }
-      const wait = pace[step];
-      step += 1;
-      setTimeout(next, wait);
-    };
+    const response = await fetch("/api/scans", { method: "POST", body: form });
 
-    next();
+    if (!response.ok) {
+      const body = (await response.json()) as { error?: string };
+      setError(body.error ?? "Could not start the scan.");
+      setRunning(false);
+      return;
+    }
+
+    const job = (await response.json()) as Job;
+
+    stopWatching.current = watchScan(`/api/scans/jobs/${job.jobId}/events`, (progress) =>
+      handle(progress),
+    );
   }
+
+  function handle(progress: ScanProgress) {
+    if (progress.kind === "stage") {
+      setSeen((previous) => [...previous, progress.event]);
+      return;
+    }
+
+    if (progress.kind === "failed") {
+      setError(progress.reason);
+      setRunning(false);
+      return;
+    }
+
+    router.push(`/scan/${progress.scanId}`);
+    router.refresh();
+  }
+
+  const reached = new Map(seen.map((event) => [event.stage, event.status]));
+  const current = seen.length > 0 ? seen[seen.length - 1].stage : null;
 
   return (
     <>
       <header className="mt-10">
         <h1 className="text-2xl font-extrabold">What is this?</h1>
         <p className="mt-2 max-w-[56ch] text-ink-soft">
-          A photo of the product, a screenshot of a listing, or a shop quotation as a PDF.
-          You do not need to know the model name — that is the part we work out.
+          A photo of the product, a screenshot of a listing, or a shop quotation as a PDF. You do
+          not need to know the model name — that is the part we work out.
         </p>
       </header>
 
@@ -75,7 +109,8 @@ export default function NewScan() {
         onDrop={(event) => {
           event.preventDefault();
           setOver(false);
-          start();
+          const file = event.dataTransfer.files[0];
+          if (file) void start(file);
         }}
         disabled={running}
         className={`mt-8 flex w-full flex-col items-center justify-center rounded-sm border-2 border-dashed px-6 py-16 transition-colors ${
@@ -95,36 +130,56 @@ export default function NewScan() {
         type="file"
         accept="image/*,application/pdf"
         className="sr-only"
-        onChange={start}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) void start(file);
+        }}
       />
 
+      {error && (
+        <p role="alert" className="mt-6 border-l-2 border-rust pl-4 text-ink-soft">
+          {error}
+        </p>
+      )}
+
       <ol className="mt-12">
-        {STAGES.map((item, index) => {
-          const done = index < reached;
-          const active = index === reached;
+        {STAGES.map((item) => {
+          const status = reached.get(item.key);
+          const done = status === "succeeded" || status === "skipped";
+          const failed = status === "failed";
+          const active = current === item.key && !done;
+
+          // The server sends the line to show; the list below is only what
+          // to expect before anything has happened.
+          const detail = seen.find((event) => event.stage === item.key)?.detail ?? item.detail;
 
           return (
             <li
-              key={item.stage}
+              key={item.key}
               className={`flex items-baseline gap-4 border-b border-rule py-3 ${
-                running && !done && !active ? "opacity-40" : ""
+                running && !done && !active && !failed ? "opacity-40" : ""
               }`}
             >
               <span
                 className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
-                  done ? "bg-verdigris" : active ? "bg-brass" : "bg-rule"
+                  failed
+                    ? "bg-rust"
+                    : done
+                      ? "bg-verdigris"
+                      : active
+                        ? "bg-brass"
+                        : "bg-rule"
                 }`}
               />
-              <span className={`flex-1 ${active ? "font-semibold" : ""}`}>{item.stage}</span>
-              <span className="text-sm text-ink-faint">{item.detail}</span>
+              <span className={`flex-1 ${active ? "font-semibold" : ""}`}>{item.label}</span>
+              <span className="text-right text-sm text-ink-faint">{detail}</span>
             </li>
           );
         })}
       </ol>
 
       <p className="mt-6 max-w-[60ch] text-sm text-ink-faint">
-        Scanning the same thing twice costs nothing — the second one is answered from the
-        first.
+        Scanning the same thing twice costs nothing — the second one is answered from the first.
       </p>
     </>
   );

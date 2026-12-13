@@ -1,5 +1,5 @@
 import { npr, percent } from "@/lib/format";
-import type { PriceSummary } from "@/lib/types";
+import type { PriceSummary } from "@/lib/api/client";
 
 /**
  * The gap between the cheapest and dearest offer for one product.
@@ -26,8 +26,21 @@ export function SpreadBar({
 }) {
   const { lowNpr, highNpr, medianNpr, spreadPct } = summary;
 
-  if (lowNpr === null || highNpr === null || lowNpr === highNpr) {
-    return <p className="text-paper/70">Only one price found, so there is no spread to show.</p>;
+  if (lowNpr === null || highNpr === null) {
+    return (
+      <p className="text-paper/70">
+        No seller stated a price for this, so there is nothing to compare yet.
+      </p>
+    );
+  }
+
+  if (lowNpr === highNpr) {
+    return (
+      <p className="text-paper/70">
+        Every seller is asking <span className="figures text-paper">{npr(lowNpr)}</span>. No
+        spread to explain.
+      </p>
+    );
   }
 
   // The quotation can sit outside the range we found -- being quoted above

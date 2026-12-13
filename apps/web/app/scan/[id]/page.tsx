@@ -1,44 +1,58 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { PriceTable } from "@/components/price-table";
 import { SpreadBar } from "@/components/spread-bar";
+import { getScan } from "@/lib/api/client";
+import type { Scan } from "@/lib/api/client";
 import { ago, npr } from "@/lib/format";
-import { findScan, scans } from "@/lib/mock";
-import type { Scan } from "@/lib/types";
-
-export function generateStaticParams() {
-  return scans.map((scan) => ({ id: scan.id }));
-}
+import { sessionToken } from "@/lib/session";
 
 export default async function ScanPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  const scan = findScan(id);
+  const token = await sessionToken();
+  if (!token) redirect("/signin");
 
-  if (!scan) notFound();
+  const { id } = await params;
+  const result = await getScan(token, id);
+
+  if (!result.ok) {
+    if (result.error.kind === "unauthorized") redirect("/signin");
+    // Another user's scan and one that never existed answer identically,
+    // which is what stops the id in the URL being worth probing.
+    notFound();
+  }
+
+  const scan = result.value;
 
   return (
     <>
       <header className="mt-8">
         <h1 className="text-2xl font-extrabold">{scan.product}</h1>
         <p className="mt-1 text-sm text-ink-faint">
-          {`Checked ${scan.storesSearched} sellers ${ago(scan.observedAt)}`}
-          {scan.storesFailed > 0 && `, ${scan.storesFailed} did not respond`}
+          {scan.summary.count > 0
+            ? `Checked ${scan.summary.count} sellers ${ago(scan.observedAt)}`
+            : ago(scan.observedAt)}
         </p>
         {scan.cachedReason && (
           <p className="mt-2 text-sm text-ink-soft">{scan.cachedReason}</p>
         )}
       </header>
 
-      <section className="mt-6 rounded-sm bg-verdigris px-6 py-8 text-paper sm:px-10">
-        <SpreadBar summary={scan.summary} quotedNpr={scan.quotedNpr} />
-      </section>
+      {scan.summary.count > 0 && (
+        <section className="mt-6 rounded-sm bg-verdigris px-6 py-8 text-paper sm:px-10">
+          <SpreadBar summary={scan.summary} quotedNpr={scan.quotedNpr} />
+        </section>
+      )}
+
+      {scan.failureReason && (
+        <p className="mt-8 border-l-2 border-rust pl-5 text-ink-soft">
+          This scan stopped early: {scan.failureReason}
+        </p>
+      )}
 
       <Verdict scan={scan} />
 
       <section className="mt-14">
-        <h2 className="border-b border-rule pb-3 text-lg font-semibold">
-          New, from cheapest
-        </h2>
+        <h2 className="border-b border-rule pb-3 text-lg font-semibold">New, from cheapest</h2>
         <div className="mt-1">
           <PriceTable rows={scan.rows} />
         </div>
@@ -119,9 +133,10 @@ function Verdict({ scan }: { scan: Scan }) {
       )}
 
       <p className="mt-4 text-xs text-ink-faint">
-        Written by {verdict.modelUsed} from the table above, which was measured rather than
-        written. Median {summary.medianNpr !== null ? npr(summary.medianNpr) : "—"} across{" "}
-        {summary.count} listings.
+        Written by {verdict.modelUsed ?? "a free model"} from the table above, which was
+        measured rather than written. Median{" "}
+        {summary.medianNpr !== null ? npr(summary.medianNpr) : "—"} across {summary.count}{" "}
+        listings.
       </p>
     </section>
   );

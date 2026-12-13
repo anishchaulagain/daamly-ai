@@ -217,10 +217,14 @@ export interface components {
              */
             file: string;
         };
+        /**
+         * Condition
+         * @enum {string}
+         */
+        Condition: "new" | "used" | "refurbished" | "unknown";
         /** DriverResponse */
         DriverResponse: {
-            /** Driver */
-            driver: string;
+            driver: components["schemas"]["PriceDriver"];
             /** Quote */
             quote: string;
         };
@@ -256,6 +260,18 @@ export interface components {
             /** Password */
             password: string;
         };
+        /**
+         * MatchVerdict
+         * @description How sure we are, and what the UI may do with it.
+         * @enum {string}
+         */
+        MatchVerdict: "exact" | "likely" | "variant" | "rejected";
+        /**
+         * PriceDriver
+         * @description A stated fact about an offer that moves its price.
+         * @enum {string}
+         */
+        PriceDriver: "official_warranty" | "grey_import" | "no_warranty" | "used" | "refurbished" | "vat_bill" | "no_bill" | "cash_on_delivery" | "inside_valley_only" | "free_delivery";
         /** RegisterRequest */
         RegisterRequest: {
             /** Display Name */
@@ -270,8 +286,7 @@ export interface components {
         };
         /** RowResponse */
         RowResponse: {
-            /** Condition */
-            condition: string;
+            condition: components["schemas"]["Condition"];
             /** Deltavsbestnpr */
             deltaVsBestNpr: number;
             /** Drivers */
@@ -286,8 +301,7 @@ export interface components {
             matchConfidence: number;
             /** Matchreasons */
             matchReasons: string[];
-            /** Matchverdict */
-            matchVerdict: string;
+            matchVerdict: components["schemas"]["MatchVerdict"];
             /** Shippingknown */
             shippingKnown: boolean;
             /** Store */
@@ -324,8 +338,7 @@ export interface components {
             rows: components["schemas"]["RowResponse"][];
             /** Shippingincomplete */
             shippingIncomplete: boolean;
-            /** Status */
-            status: string;
+            status: components["schemas"]["ScanStatus"];
             summary: components["schemas"]["SummaryResponse"];
             /** Undisclosedcount */
             undisclosedCount: number;
@@ -336,6 +349,11 @@ export interface components {
             variantRows: components["schemas"]["RowResponse"][];
             verdict: components["schemas"]["VerdictResponse"];
         };
+        /**
+         * ScanStatus
+         * @enum {string}
+         */
+        ScanStatus: "pending" | "running" | "complete" | "failed";
         /**
          * ScanSummaryResponse
          * @description One line of the scan list.
@@ -355,8 +373,7 @@ export interface components {
             observedAt: string;
             /** Product */
             product: string;
-            /** Status */
-            status: string;
+            status: components["schemas"]["ScanStatus"];
             summary: components["schemas"]["SummaryResponse"];
         };
         /** SessionResponse */

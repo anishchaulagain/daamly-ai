@@ -183,13 +183,17 @@ export type ScanProgress =
  * tokens into a query string, where they would land in every access log the
  * request passes through.
  *
+ * `url` is absolute so this serves both callers: the browser points it at the
+ * app's own proxy route, which holds the token in a cookie it cannot read;
+ * anything server-side points it at the API and passes the token.
+ *
  * Returns a function that stops watching. Calling it is not optional: a scan
  * page left open holds the connection until the scan ends otherwise.
  */
 export function watchScan(
-  token: string,
-  jobId: string,
+  url: string,
   onProgress: (progress: ScanProgress) => void,
+  token?: string,
 ): () => void {
   const controller = new AbortController();
 
@@ -197,8 +201,8 @@ export function watchScan(
     let response: Response;
 
     try {
-      response = await fetch(`${API_URL}/scans/jobs/${jobId}/events`, {
-        headers: { Authorization: `Bearer ${token}` },
+      response = await fetch(url, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
         signal: controller.signal,
         cache: "no-store",
       });

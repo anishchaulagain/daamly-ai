@@ -1,4 +1,10 @@
-import type { DriverEvidence, MatchVerdict, PriceDriver } from "@/lib/types";
+import type { Driver, PricedRow } from "@/lib/api/client";
+
+/** The driver names the API can send, taken from the generated schema. */
+type PriceDriver = Driver["driver"];
+
+/** The match verdicts the API can send. */
+type MatchVerdict = PricedRow["matchVerdict"];
 
 /**
  * Why a price is the price it is.
@@ -25,7 +31,7 @@ const LABELS: Record<PriceDriver, string> = {
 const DOUBTFUL = new Set<PriceDriver>(["grey_import", "no_warranty", "no_bill", "used"]);
 const REASSURING = new Set<PriceDriver>(["official_warranty", "vat_bill"]);
 
-export function DriverBadge({ evidence }: { evidence: DriverEvidence }) {
+export function DriverBadge({ evidence }: { evidence: Driver }) {
   const { driver, quote } = evidence;
 
   const tone = DOUBTFUL.has(driver)
