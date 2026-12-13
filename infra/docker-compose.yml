@@ -1,0 +1,98 @@
+# The local stack.
+#
+# Four services, each of which the application already expects to find. None
+# of them is optional in the sense of being nice to have -- without Postgres
+# nothing persists, and without SearXNG the search stage has one lane instead
+# of two -- but the API starts regardless and degrades with a reason, so
+# bringing them up one at a time while debugging works.
+#
+#   docker compose -f infra/docker-compose.yml up -d
+#
+# Everything binds to localhost only. These are development credentials in a
+# file in the repository, which is fine exactly as long as nothing listens on
+# a public interface, so none of them does.
+
+name: bhau
+
+services:
+  postgres:
+    # pgvector rather than plain postgres, because Phase 3's semantic matching
+    # needs the extension and adding it later means recreating the volume.
+    # The image is postgres with the extension already built.
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: bhau
+      POSTGRES_PASSWORD: bhau
+      POSTGRES_DB: bhau
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/10-extensions.sql:ro
+    healthcheck:
+      # Depending on the port being open is not enough: Postgres accepts
+      # connections for a few seconds before it will answer queries, and the
+      # API's create_all() runs the moment it can connect.
+      test: ["CMD-SHELL", "pg_isready -U bhau -d bhau"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    # Redis is a cache and a broker here, not a database. Persisting it would
+    # mean a restart restores a queue of stale scan jobs.
+    command: redis-server --save "" --appendonly no
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  searxng:
+    # The metasearch lane. Self-hosted precisely so there is no API key and no
+    # per-query bill -- the plan's answer to search costs.
+    image: searxng/searxng:latest
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./searxng:/etc/searxng:rw
+    environment:
+      SEARXNG_BASE_URL: http://localhost:8080/
+      # Development only. A real deployment generates this per environment.
+      SEARXNG_SECRET: bhau-development-secret-not-for-production
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:8080/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
+  minio:
+    # Where uploads live. The database stores a storage_key and never the
+    # bytes, so this is the other half of Stage 0.
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: bhau
+      MINIO_ROOT_PASSWORD: bhau-development
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  minio-data:

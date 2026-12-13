@@ -1,0 +1,37 @@
+# SearXNG, configured for one job: answering the search stage in JSON.
+#
+# The defaults are tuned for humans at a browser. Two changes matter here.
+
+use_default_settings: true
+
+server:
+  # Development only. A deployment generates this per environment.
+  secret_key: "bhau-development-secret-not-for-production"
+  limiter: false
+  image_proxy: false
+
+search:
+  # Without this, SearXNG serves HTML only and the client gets a page where it
+  # expected results. It is the single setting the whole metasearch lane
+  # depends on.
+  formats:
+    - html
+    - json
+
+  # Nepali listings are written in English, romanised Nepali and Devanagari,
+  # often in one title, so the language is left open rather than pinned.
+  default_lang: "all"
+  safe_search: 0
+
+engines:
+  # The four the plan names. Each is left at its default weight; the search
+  # stage deduplicates by URL, so an engine that finds nothing new costs a
+  # little latency and nothing else.
+  - name: google
+    disabled: false
+  - name: bing
+    disabled: false
+  - name: duckduckgo
+    disabled: false
+  - name: brave
+    disabled: false
