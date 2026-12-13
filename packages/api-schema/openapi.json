@@ -45,11 +45,20 @@
         "title": "Body_start_scan_scans_post",
         "type": "object"
       },
+      "Condition": {
+        "enum": [
+          "new",
+          "used",
+          "refurbished",
+          "unknown"
+        ],
+        "title": "Condition",
+        "type": "string"
+      },
       "DriverResponse": {
         "properties": {
           "driver": {
-            "title": "Driver",
-            "type": "string"
+            "$ref": "#/components/schemas/PriceDriver"
           },
           "quote": {
             "title": "Quote",
@@ -115,6 +124,34 @@
         "title": "LoginRequest",
         "type": "object"
       },
+      "MatchVerdict": {
+        "description": "How sure we are, and what the UI may do with it.",
+        "enum": [
+          "exact",
+          "likely",
+          "variant",
+          "rejected"
+        ],
+        "title": "MatchVerdict",
+        "type": "string"
+      },
+      "PriceDriver": {
+        "description": "A stated fact about an offer that moves its price.",
+        "enum": [
+          "official_warranty",
+          "grey_import",
+          "no_warranty",
+          "used",
+          "refurbished",
+          "vat_bill",
+          "no_bill",
+          "cash_on_delivery",
+          "inside_valley_only",
+          "free_delivery"
+        ],
+        "title": "PriceDriver",
+        "type": "string"
+      },
       "RegisterRequest": {
         "properties": {
           "display_name": {
@@ -151,8 +188,7 @@
       "RowResponse": {
         "properties": {
           "condition": {
-            "title": "Condition",
-            "type": "string"
+            "$ref": "#/components/schemas/Condition"
           },
           "deltaVsBestNpr": {
             "title": "Deltavsbestnpr",
@@ -189,8 +225,7 @@
             "type": "array"
           },
           "matchVerdict": {
-            "title": "Matchverdict",
-            "type": "string"
+            "$ref": "#/components/schemas/MatchVerdict"
           },
           "shippingKnown": {
             "title": "Shippingknown",
@@ -289,8 +324,7 @@
             "type": "boolean"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/ScanStatus"
           },
           "summary": {
             "$ref": "#/components/schemas/SummaryResponse"
@@ -338,6 +372,16 @@
         "title": "ScanResponse",
         "type": "object"
       },
+      "ScanStatus": {
+        "enum": [
+          "pending",
+          "running",
+          "complete",
+          "failed"
+        ],
+        "title": "ScanStatus",
+        "type": "string"
+      },
       "ScanSummaryResponse": {
         "description": "One line of the scan list.",
         "properties": {
@@ -367,8 +411,7 @@
             "type": "string"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/ScanStatus"
           },
           "summary": {
             "$ref": "#/components/schemas/SummaryResponse"
