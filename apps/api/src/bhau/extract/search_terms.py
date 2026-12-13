@@ -88,18 +88,21 @@ def build_query_strings(
     keywords = " ".join(query.keywords)
     subject = core or " ".join(filter(None, [query.category, keywords])).strip()
 
-    if not subject:
-        return []
-
     variant = _variant_terms(query)
     candidates: list[str] = []
 
     # An exact identifier first. It is the only lookup here that cannot return
-    # a different product.
+    # a different product -- and it is searchable on its own, with no brand or
+    # model needed. A scan that read an EAN off the packaging knows the
+    # product exactly; requiring a subject as well would discard the best
+    # query we will ever have.
     for code in (query.identifiers.ean, query.identifiers.upc):
         if code:
             candidates.append(f"{code} {_MARKET}")
             candidates.append(code)
+
+    if not subject:
+        return _unique(candidates)
 
     # Then the specific configuration, before the bare model -- otherwise the
     # comparison fills with cheaper variants of a different machine.

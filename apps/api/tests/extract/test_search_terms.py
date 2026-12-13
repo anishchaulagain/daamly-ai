@@ -32,6 +32,19 @@ class TestRanking:
 
         assert "5901234123457" in strings[0]
 
+    def test_an_identifier_alone_is_searchable(self) -> None:
+        """Regression: a barcode-only query produced no search strings at all.
+
+        The guard that rejects an empty query sat above the identifier
+        queries, so a scan that read an EAN off the packaging -- and knew the
+        product exactly -- was discarded as unsearchable, while a vague
+        brand-and-category guess was not.
+        """
+        strings = build_query_strings(ProductQuery(identifiers=Identifiers(ean="5901234123457")))
+
+        assert strings
+        assert any("5901234123457" in s for s in strings)
+
     def test_the_variant_appears_before_the_bare_model(self) -> None:
         """A bare-model search returns every configuration at every price. The
         specific one has to be tried first or the comparison fills up with
