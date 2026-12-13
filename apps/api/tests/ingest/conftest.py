@@ -76,6 +76,42 @@ def to_jpeg(img: Image.Image, quality: int = 85) -> bytes:
     return buf.getvalue()
 
 
+def jpeg_with_exif(
+    img: Image.Image | None = None,
+    *,
+    orientation: int | None = None,
+    gps: bool = False,
+) -> bytes:
+    """A JPEG carrying EXIF metadata.
+
+    ``orientation`` uses the EXIF convention: 1 is upright, 6 means the camera
+    was held rotated 90 degrees clockwise. Phone cameras set this constantly,
+    and a viewer that ignores it shows the photo on its side.
+
+    ``gps`` attaches location data -- the metadata most worth stripping before
+    an upload leaves our hands.
+    """
+    img = img or gradient_image()
+    exif = Image.Exif()
+    exif[0x010F] = "Bhau Test Camera"  # Make
+    if orientation is not None:
+        exif[0x0112] = orientation  # Orientation
+    if gps:
+        # Kathmandu, roughly. Degrees/minutes/seconds as rationals.
+        exif.get_ifd(0x8825).update(
+            {
+                1: "N",
+                2: (27.0, 42.0, 0.0),
+                3: "E",
+                4: (85.0, 19.0, 0.0),
+            }
+        )
+
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, format="JPEG", exif=exif, quality=92)
+    return buf.getvalue()
+
+
 def text_pdf(text: str = "Dell Vostro 15 3520\nNPR 55,999", pages: int = 1) -> bytes:
     """A digital PDF with a real embedded text layer.
 
