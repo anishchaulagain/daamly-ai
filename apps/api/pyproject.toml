@@ -23,6 +23,11 @@ dependencies = [
     # Stage 1 — vision
     "httpx>=0.28",         # OpenRouter client; MockTransport covers it in tests
     "tenacity>=9.0",       # backoff for transient upstream failures
+
+    # Stage 2 — OCR and barcodes
+    # zxing-cpp over pyzbar: it ships self-contained wheels, where pyzbar needs
+    # a separate libzbar DLL that is awkward to guarantee on Windows.
+    "zxing-cpp>=2.2",
 ]
 
 [build-system]

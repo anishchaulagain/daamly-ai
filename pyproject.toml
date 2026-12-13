@@ -19,6 +19,9 @@ dev = [
     "pytest-cov>=6.0",
     "ruff>=0.8",
     "mypy>=1.13",
+    # Generates the barcode fixtures the OCR tests decode, so no barcode
+    # images need committing as binaries.
+    "python-barcode>=0.15",
 ]
 
 # ---------------------------------------------------------------------------
@@ -61,7 +64,14 @@ untyped_calls_exclude = ["pymupdf"]
 
 # Third-party packages without bundled type stubs.
 [[tool.mypy.overrides]]
-module = ["pymupdf.*", "fitz.*", "imagehash.*", "pillow_heif.*"]
+module = [
+    "pymupdf.*",
+    "fitz.*",
+    "imagehash.*",
+    "pillow_heif.*",
+    "zxingcpp.*",
+    "barcode.*",
+]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
