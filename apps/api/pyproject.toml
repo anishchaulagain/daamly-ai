@@ -35,6 +35,11 @@ dependencies = [
     # current, and the binary wheel needs no local libpq on Windows.
     "sqlalchemy>=2.0",
     "psycopg[binary]>=3.2",
+    # API
+    # pydantic's EmailStr needs this. Without it the app fails at import
+    # rather than at the first registration -- the better of the two, and
+    # still not something to discover in production.
+    "email-validator>=2.2",
 ]
 
 [build-system]

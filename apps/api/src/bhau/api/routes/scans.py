@@ -1,0 +1,251 @@
+"""Starting scans, watching them, and reading what they found."""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections.abc import Callable
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from bhau.api.deps import DbDep, SettingsDep, UserDep
+from bhau.api.progress import Job, stream
+from bhau.api.schemas import (
+    AllowanceResponse,
+    JobResponse,
+    ScanResponse,
+    ScanSummaryResponse,
+)
+from bhau.core.models import Scan, Stage, StageResult
+from bhau.core.quota import QuotaExceededError, QuotaLedger
+from bhau.extract.query import ProductQuery
+from bhau.ingest.stage import UnsupportedUploadError
+from bhau.match.match import MatchOutcome, match_all
+from bhau.reason.stats import PriceTable, build_price_table
+from bhau.reason.verdict import Verdict
+from bhau.scan import serde
+from bhau.scan.pipeline import ScanPipeline
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(tags=["scans"])
+
+# How many scans one account may have in flight at once.
+#
+# A scan holds a thread for most of a minute. Without a ceiling, a page that
+# retries on error can start a dozen and leave the service unable to answer
+# anything else -- and every one of them spends from the daily allowance.
+MAX_CONCURRENT_SCANS = 3
+
+
+@router.post("/scans", response_model=JobResponse, status_code=status.HTTP_202_ACCEPTED)
+def start_scan(
+    request: Request,
+    user_id: UserDep,
+    session: DbDep,
+    config: SettingsDep,
+    file: Annotated[UploadFile, File()],
+) -> JobResponse:
+    """Start a scan and return straight away.
+
+    202 rather than 200: the answer does not exist yet. A scan takes the
+    better part of a minute, and a request held open that long is one a proxy
+    or a phone changing networks will drop -- taking the result with it, after
+    the allowance has already been spent on it.
+    """
+    data = file.file.read(config.max_upload_bytes + 1)
+
+    if not data:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "That file is empty")
+
+    if len(data) > config.max_upload_bytes:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            f"Files are limited to {config.max_upload_bytes // (1024 * 1024)}MB. "
+            f"A photo straight from a phone is usually well under that.",
+        )
+
+    registry = request.app.state.jobs
+    if registry.running_for(user_id) >= MAX_CONCURRENT_SCANS:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "You already have scans running. Wait for one to finish.",
+        )
+
+    # Checked before starting the thread so the refusal is a clean answer to
+    # this request rather than an event on a stream nobody is watching yet.
+    allowance = QuotaLedger(session, limit=config.daily_request_limit).allowance(user_id)
+    if not allowance.can_afford():
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            f"You have used {allowance.spent} of {allowance.limit} model requests today. "
+            f"The allowance resets at {allowance.resets_at:%H:%M} UTC.",
+        )
+
+    job = registry.create(user_id)
+    pipeline: ScanPipeline = request.app.state.pipeline
+
+    threading.Thread(
+        target=_run,
+        args=(pipeline, job, user_id, data, file.filename),
+        name=f"scan-{job.id}",
+        daemon=True,
+    ).start()
+
+    return JobResponse(job_id=job.id, events_url=f"/scans/jobs/{job.id}/events")
+
+
+def _run(
+    pipeline: ScanPipeline, job: Job, user_id: UUID, data: bytes, filename: str | None
+) -> None:
+    """Run one scan on its own thread, reporting as it goes."""
+    try:
+        report = pipeline.run(user_id, data, filename, on_progress=job.publish)
+        job.finish(report=report)
+    except QuotaExceededError as exhausted:
+        job.finish(error=str(exhausted))
+    except UnsupportedUploadError:
+        job.finish(error="That file is not a readable image or PDF")
+    except Exception as failure:
+        # The thread has nowhere to raise to. Losing the reason would leave
+        # the browser watching a stream that simply stops.
+        logger.exception("scan job %s failed", job.id)
+        job.finish(error=f"The scan failed: {failure}")
+
+
+@router.get("/scans/jobs/{job_id}/events")
+def scan_events(request: Request, job_id: UUID, user_id: UserDep) -> StreamingResponse:
+    """Stage-by-stage progress, as server-sent events.
+
+    SSE rather than a websocket: this is one-way, and a websocket would add a
+    protocol for the sake of a feature nothing here needs.
+    """
+    job = request.app.state.jobs.get(job_id, user_id)
+    if job is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such scan in progress")
+
+    return StreamingResponse(
+        stream(job),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            # Without this, nginx buffers the whole response and the progress
+            # arrives all at once when the scan has already finished.
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.get("/scans", response_model=list[ScanSummaryResponse])
+def list_scans(session: DbDep, limit: int = 20) -> list[ScanSummaryResponse]:
+    """Recent scans, newest first.
+
+    The session is scoped, so this returns the caller's scans without saying
+    so anywhere in the query.
+    """
+    scans = (
+        session.execute(select(Scan).order_by(Scan.created_at.desc()).limit(min(limit, 100)))
+        .scalars()
+        .all()
+    )
+
+    summaries = []
+    for scan in scans:
+        query, table, _ = _rebuild(session, scan)
+        summaries.append(ScanSummaryResponse.of(scan, _product_name(query), table.summary))
+
+    return summaries
+
+
+@router.get("/scans/{scan_id}", response_model=ScanResponse)
+def get_scan(session: DbDep, scan_id: UUID) -> ScanResponse:
+    """One scan, rebuilt from what its stages stored.
+
+    The comparison is recomputed from the stored query and listings rather
+    than stored as a table. Matching and the statistics are local and cost
+    nothing, so keeping a second copy of the answer would buy nothing and
+    leave two things to keep in step.
+    """
+    scan = session.execute(select(Scan).where(Scan.id == scan_id)).scalar_one_or_none()
+    if scan is None:
+        # A scoped session cannot see another user's scan, so "not yours" and
+        # "does not exist" arrive here identically -- and are answered
+        # identically, which is what stops the id being probed.
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such scan")
+
+    query, table, verdict = _rebuild(session, scan)
+
+    return ScanResponse.of(
+        scan.id,
+        product=_product_name(query),
+        status=scan.status,
+        observed_at=scan.created_at,
+        table=table,
+        verdict=verdict,
+        quoted_npr=min(query.observed_prices_npr) if query and query.observed_prices_npr else None,
+        cached_reason="Answered from an earlier scan of the same thing"
+        if scan.was_cached
+        else None,
+        failure_reason=scan.failure_reason,
+    )
+
+
+@router.get("/me/allowance", response_model=AllowanceResponse)
+def my_allowance(session: DbDep, user_id: UserDep, config: SettingsDep) -> AllowanceResponse:
+    """What is left of today's model requests."""
+    ledger = QuotaLedger(session, limit=config.daily_request_limit)
+    return AllowanceResponse.of(ledger.allowance(user_id))
+
+
+def _stage_rows(session: Session, scan_id: UUID) -> dict[Stage, StageResult]:
+    rows = (
+        session.execute(select(StageResult).where(StageResult.scan_id == scan_id)).scalars().all()
+    )
+    return {row.stage: row for row in rows}
+
+
+def _decoded[T](row: StageResult | None, decode: Callable[[dict[str, Any]], T]) -> T | None:
+    """Read one stage's stored output, treating anything unreadable as absent.
+
+    A scan written before a schema change should render as much of itself as
+    it still can, rather than 500 because one payload moved on.
+    """
+    if row is None or row.payload is None or not row.is_reusable:
+        return None
+
+    try:
+        return decode(row.payload)
+    except (serde.PayloadError, ValueError, TypeError, KeyError):
+        logger.warning("stored payload for %s is unreadable", row.stage)
+        return None
+
+
+def _product_name(query: ProductQuery | None) -> str:
+    if query is None:
+        return "Unidentified product"
+    return " ".join(part for part in (query.brand, query.model) if part) or "Unidentified product"
+
+
+def _rebuild(session: Session, scan: Scan) -> tuple[ProductQuery | None, PriceTable, Verdict]:
+    """Recompute a scan's comparison from what its stages stored.
+
+    A cached scan reads the stages of the one that did the work, which is why
+    nothing is copied when the cache hits.
+
+    The table is rebuilt rather than stored. Matching and the statistics are
+    local and cost nothing, so a second copy of the answer would buy nothing
+    and leave two things to keep in step.
+    """
+    stored = _stage_rows(session, scan.cached_from_id or scan.id)
+
+    query = _decoded(stored.get(Stage.EXTRACT), serde.query_from_payload)
+    listings = _decoded(stored.get(Stage.SEARCH), serde.listings_from_payload) or []
+    verdict = _decoded(stored.get(Stage.REASON), serde.verdict_from_payload) or Verdict()
+
+    outcome = match_all(query, listings) if query is not None else MatchOutcome()
+    return query, build_price_table(outcome), verdict
