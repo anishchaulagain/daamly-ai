@@ -8,7 +8,14 @@ What this misses: semantic similarity. Two different photos of the same phone
 are not near-duplicates by perceptual hash, and are not meant to be.
 """
 
-from bhau.ingest.fingerprint import fingerprint, hamming_distance, perceptual_hash
+import pytest
+from bhau.ingest.fingerprint import (
+    NEAR_DUPLICATE_THRESHOLD,
+    fingerprint,
+    hamming_distance,
+    is_near_duplicate,
+    perceptual_hash,
+)
 
 from .conftest import gradient_image, to_jpeg, to_png
 
@@ -48,3 +55,43 @@ def test_structurally_different_images_hash_far_apart(
     )
 
     assert distance > 10
+
+
+def test_recompressed_upload_is_treated_as_a_duplicate() -> None:
+    original = gradient_image()
+
+    assert is_near_duplicate(
+        perceptual_hash(to_png(original)),
+        perceptual_hash(to_jpeg(original, quality=60)),
+    )
+
+
+def test_different_products_are_not_duplicates(
+    gradient_png: bytes, rings_png: bytes
+) -> None:
+    assert not is_near_duplicate(
+        perceptual_hash(gradient_png),
+        perceptual_hash(rings_png),
+    )
+
+
+def test_threshold_can_be_tightened_by_the_caller(gradient_png: bytes) -> None:
+    """Zero tolerance means only a bit-for-bit identical hash counts.
+
+    Callers that would rather re-scan than risk serving the wrong product's
+    prices can demand exactness.
+    """
+    original = gradient_image()
+    recompressed = perceptual_hash(to_jpeg(original, quality=40))
+    lossless = perceptual_hash(to_png(original))
+
+    if hamming_distance(lossless, recompressed) == 0:
+        pytest.skip("recompression happened to be lossless for this fixture")
+
+    assert not is_near_duplicate(lossless, recompressed, threshold=0)
+
+
+def test_default_threshold_is_conservative() -> None:
+    """A wrong merge serves prices for the wrong product, so the default
+    tolerance stays well below the distance between unrelated images."""
+    assert 0 < NEAR_DUPLICATE_THRESHOLD <= 6

@@ -13,6 +13,13 @@ from PIL import Image
 # between discrimination and tolerance to recompression.
 _HASH_SIZE = 8
 
+# Maximum Hamming distance still considered the same picture.
+#
+# Deliberately conservative. The two failure modes are not symmetric: missing a
+# duplicate costs one API request, while wrongly merging two uploads serves the
+# user prices for a product they did not photograph. We would rather re-scan.
+NEAR_DUPLICATE_THRESHOLD = 4
+
 
 @dataclass(frozen=True, slots=True)
 class Fingerprint:
@@ -42,3 +49,11 @@ def hamming_distance(a: str, b: str) -> int:
     0 means visually identical; larger means less alike.
     """
     return int(imagehash.hex_to_hash(a) - imagehash.hex_to_hash(b))
+
+
+def is_near_duplicate(a: str, b: str, threshold: int = NEAR_DUPLICATE_THRESHOLD) -> bool:
+    """Whether two perceptual hashes represent the same picture.
+
+    Pass a tighter ``threshold`` to demand closer similarity.
+    """
+    return hamming_distance(a, b) <= threshold
