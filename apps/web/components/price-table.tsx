@@ -1,5 +1,5 @@
 import { npr } from "@/lib/format";
-import type { PricedRow } from "@/lib/types";
+import type { PricedRow } from "@/lib/api/client";
 import { DriverBadge, MatchBadge, OutlierNote } from "./badges";
 
 /**

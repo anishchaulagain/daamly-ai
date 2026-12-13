@@ -273,6 +273,11 @@ class VerdictClient:
             logger.info("no priced listings; skipping the verdict call")
             return Verdict()
 
+        if not self._api_key:
+            raise NoVerdictModelAvailableError(
+                "No OpenRouter API key is configured, so the prices cannot be explained"
+            )
+
         if not self._models:
             raise NoVerdictModelAvailableError("No verdict models are configured")
 

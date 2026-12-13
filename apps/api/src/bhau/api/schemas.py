@@ -13,16 +13,33 @@ introduce a bug.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_serializer
 
 from bhau.core.models import Scan, ScanStatus
 from bhau.core.quota import Allowance
-from bhau.reason.drivers import DriverEvidence
+from bhau.match.match import MatchVerdict
+from bhau.reason.drivers import DriverEvidence, PriceDriver
 from bhau.reason.stats import PricedRow, PriceSummary, PriceTable
 from bhau.reason.verdict import Verdict
+from bhau.search.listing import Condition
+
+
+def _utc(moment: datetime) -> datetime:
+    """Stamp a naive timestamp as UTC.
+
+    Postgres hands back aware datetimes and SQLite does not, so without this
+    the same row serialises with a timezone in production and without one in
+    a test -- and a browser reading a bare timestamp assumes its own
+    timezone. In Kathmandu that is UTC+05:45, so a scan from a moment ago
+    renders as nearly six hours old.
+
+    Everything stored is UTC, so attaching it is a statement of fact rather
+    than a conversion.
+    """
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 class Camel(BaseModel):
@@ -63,12 +80,20 @@ class SessionResponse(Camel):
     token: str
     expires_at: datetime
 
+    @field_serializer("expires_at")
+    def _as_utc(self, moment: datetime) -> datetime:
+        return _utc(moment)
+
 
 class AllowanceResponse(Camel):
     spent: int
     limit: int
     remaining: int
     resets_at: datetime
+
+    @field_serializer("resets_at")
+    def _as_utc(self, moment: datetime) -> datetime:
+        return _utc(moment)
 
     @classmethod
     def of(cls, allowance: Allowance) -> AllowanceResponse:
@@ -81,12 +106,12 @@ class AllowanceResponse(Camel):
 
 
 class DriverResponse(Camel):
-    driver: str
+    driver: PriceDriver
     quote: str
 
     @classmethod
     def of(cls, evidence: DriverEvidence) -> DriverResponse:
-        return cls(driver=evidence.driver.value, quote=evidence.quote)
+        return cls(driver=evidence.driver, quote=evidence.quote)
 
 
 class RowResponse(Camel):
@@ -96,10 +121,10 @@ class RowResponse(Camel):
     url: str
     landed_npr: int
     delta_vs_best_npr: int
-    condition: str
+    condition: Condition
     shipping_known: bool
     is_outlier: bool
-    match_verdict: str
+    match_verdict: MatchVerdict
     match_confidence: float
     match_reasons: list[str]
     drivers: list[DriverResponse]
@@ -116,10 +141,10 @@ class RowResponse(Camel):
             url=row.listing.url,
             landed_npr=row.landed_npr,
             delta_vs_best_npr=row.delta_vs_best_npr,
-            condition=row.listing.condition.value,
+            condition=row.listing.condition,
             shipping_known=row.shipping_known,
             is_outlier=row.is_outlier,
-            match_verdict=row.match.verdict.value,
+            match_verdict=row.match.verdict,
             match_confidence=row.match.confidence,
             match_reasons=list(row.match.reasons),
             drivers=[DriverResponse.of(found) for found in row.drivers],
@@ -172,17 +197,21 @@ class ScanSummaryResponse(Camel):
 
     id: UUID
     product: str
-    status: str
+    status: ScanStatus
     observed_at: datetime
     summary: SummaryResponse
     cached_reason: str | None = None
+
+    @field_serializer("observed_at")
+    def _as_utc(self, moment: datetime) -> datetime:
+        return _utc(moment)
 
     @classmethod
     def of(cls, scan: Scan, product: str, summary: PriceSummary) -> ScanSummaryResponse:
         return cls(
             id=scan.id,
             product=product,
-            status=scan.status.value,
+            status=scan.status,
             observed_at=scan.created_at,
             summary=SummaryResponse.of(summary),
             cached_reason="Answered from an earlier scan" if scan.was_cached else None,
@@ -194,7 +223,7 @@ class ScanResponse(Camel):
 
     id: UUID
     product: str
-    status: str
+    status: ScanStatus
     observed_at: datetime
     quoted_npr: int | None
     """What the upload itself said the price was, when it was a quotation.
@@ -210,6 +239,10 @@ class ScanResponse(Camel):
     shipping_incomplete: bool
     cached_reason: str | None = None
     failure_reason: str | None = None
+
+    @field_serializer("observed_at")
+    def _as_utc(self, moment: datetime) -> datetime:
+        return _utc(moment)
 
     @classmethod
     def of(
@@ -228,7 +261,7 @@ class ScanResponse(Camel):
         return cls(
             id=scan_id,
             product=product,
-            status=status.value,
+            status=status,
             observed_at=observed_at,
             quoted_npr=quoted_npr,
             rows=[RowResponse.of(row) for row in table.rows],

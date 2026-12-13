@@ -1,49 +1,77 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { SpreadBar } from "@/components/spread-bar";
+import { getAllowance, getScan, listScans } from "@/lib/api/client";
+import type { Allowance, Scan, ScanSummary } from "@/lib/api/client";
 import { ago, npr, percent } from "@/lib/format";
-import { allowance, savingsIdentified, scans } from "@/lib/mock";
-import type { Scan } from "@/lib/types";
+import { sessionToken } from "@/lib/session";
 
 /**
  * The dashboard.
  *
  * Opens on the spread from the most recent scan rather than on a row of
- * counters. The counters a generic dashboard would lead with -- scans run,
- * sellers checked, rupees saved -- describe how much the tool has been used.
+ * counters. The counters a generic dashboard would lead with — scans run,
+ * sellers checked, rupees saved — describe how much the tool has been used.
  * The spread describes what it found, which is the only reason anyone opened
  * it.
  */
-export default function Dashboard() {
+export default async function Dashboard() {
+  const token = await sessionToken();
+  if (!token) redirect("/signin");
+
+  const [scansResult, allowanceResult] = await Promise.all([
+    listScans(token),
+    getAllowance(token),
+  ]);
+
+  if (!scansResult.ok) {
+    if (scansResult.error.kind === "unauthorized") redirect("/signin");
+    return <Unreachable message={scansResult.error.message} />;
+  }
+
+  const scans = scansResult.value;
+  const allowance = allowanceResult.ok ? allowanceResult.value : null;
+
+  if (scans.length === 0) {
+    return <NothingYet allowance={allowance} />;
+  }
+
   const [latest, ...earlier] = scans;
+  const detail = await getScan(token, latest.id);
 
   return (
     <>
-      <LatestFinding scan={latest} />
+      {detail.ok ? <LatestFinding scan={detail.value} /> : <Summary scan={latest} />}
 
       <section className="mt-16">
         <div className="flex items-baseline justify-between gap-4 border-b border-rule pb-3">
           <h2 className="text-lg font-semibold">Earlier scans</h2>
-          <p className="text-sm text-ink-faint">
-            <span className="figures">{npr(savingsIdentified())}</span> between best and worst,
-            across {scans.length} scans
-          </p>
+          {earlier.length > 0 && (
+            <p className="text-sm text-ink-faint">
+              <span className="figures">{npr(spreadAcross(scans))}</span> between best and worst,
+              across {scans.length} scans
+            </p>
+          )}
         </div>
 
-        <ol>
-          {earlier.map((scan) => (
-            <ScanRow key={scan.id} scan={scan} />
-          ))}
-        </ol>
-
-        {earlier.length === 0 && (
-          <p className="py-8 text-ink-soft">
-            Nothing else yet. <Link href="/scan/new" className="text-brass underline">Scan something</Link>{" "}
-            and it will show up here.
+        {earlier.length > 0 ? (
+          <ol>
+            {earlier.map((scan) => (
+              <ScanRow key={scan.id} scan={scan} />
+            ))}
+          </ol>
+        ) : (
+          <p className="py-6 text-ink-soft">
+            Just the one so far.{" "}
+            <Link href="/scan/new" className="text-brass underline underline-offset-4">
+              Scan something else
+            </Link>{" "}
+            to compare.
           </p>
         )}
       </section>
 
-      <Allowance />
+      <AllowanceNote allowance={allowance} />
     </>
   );
 }
@@ -54,9 +82,7 @@ function LatestFinding({ scan }: { scan: Scan }) {
       <div className="rounded-sm bg-verdigris px-6 py-8 text-paper sm:px-10 sm:py-10">
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
           <h1 className="text-xl font-semibold">{scan.product}</h1>
-          <p className="text-sm text-paper/55">
-            {scan.storesSearched} sellers, {ago(scan.observedAt)}
-          </p>
+          <p className="text-sm text-paper/55">{ago(scan.observedAt)}</p>
         </div>
 
         <div className="mt-8">
@@ -80,12 +106,27 @@ function LatestFinding({ scan }: { scan: Scan }) {
   );
 }
 
-function ScanRow({ scan }: { scan: Scan }) {
+/** Shown when the detail call failed but the list did. */
+function Summary({ scan }: { scan: ScanSummary }) {
+  return (
+    <section className="mt-8 rounded-sm bg-verdigris px-6 py-8 text-paper sm:px-10">
+      <h1 className="text-xl font-semibold">{scan.product}</h1>
+      <div className="mt-8">
+        <SpreadBar summary={scan.summary} quotedNpr={null} />
+      </div>
+    </section>
+  );
+}
+
+function ScanRow({ scan }: { scan: ScanSummary }) {
   const { lowNpr, highNpr, spreadPct } = scan.summary;
 
   return (
     <li className="border-b border-rule">
-      <Link href={`/scan/${scan.id}`} className="group flex flex-wrap items-baseline gap-x-6 gap-y-1 py-4">
+      <Link
+        href={`/scan/${scan.id}`}
+        className="group flex flex-wrap items-baseline gap-x-6 gap-y-1 py-4"
+      >
         <span className="flex-1 basis-56 font-semibold group-hover:text-verdigris">
           {scan.product}
         </span>
@@ -108,15 +149,64 @@ function ScanRow({ scan }: { scan: Scan }) {
   );
 }
 
-function Allowance() {
-  const left = allowance.limit - allowance.spent;
+/**
+ * An empty screen is an invitation, not a report that there is nothing here.
+ */
+function NothingYet({ allowance }: { allowance: Allowance | null }) {
+  return (
+    <>
+      <section className="mt-16 max-w-[52ch]">
+        <h1 className="text-2xl font-extrabold">Nothing scanned yet</h1>
+        <p className="mt-3 text-ink-soft">
+          Photograph a product and Bhau works out what it is, finds it on Nepali sites, and
+          tells you what it should cost — and why the cheapest listing is usually cheapest for
+          a reason.
+        </p>
+
+        <Link
+          href="/scan/new"
+          className="mt-8 inline-block bg-verdigris px-5 py-2.5 text-paper"
+        >
+          Scan something
+        </Link>
+      </section>
+
+      <AllowanceNote allowance={allowance} />
+    </>
+  );
+}
+
+function Unreachable({ message }: { message: string }) {
+  return (
+    <section className="mt-16 max-w-[52ch]">
+      <h1 className="text-xl font-semibold">Bhau is not answering</h1>
+      <p className="mt-3 text-ink-soft">{message}</p>
+      <p className="mt-3 text-sm text-ink-faint">
+        If you are running this locally, start the API with{" "}
+        <code className="bg-paper-sunk px-1">npm run api:dev</code>.
+      </p>
+    </section>
+  );
+}
+
+function AllowanceNote({ allowance }: { allowance: Allowance | null }) {
+  if (!allowance) return null;
 
   return (
     <section className="mt-14 border-t border-rule pt-5">
       <p className="text-sm text-ink-soft">
-        <span className="figures">{left}</span> of {allowance.limit} model requests left today.
-        Repeat scans of the same photo are answered from the last one and cost nothing.
+        <span className="figures">{allowance.remaining}</span> of {allowance.limit} model
+        requests left today. Scanning the same photo twice is answered from the first and costs
+        nothing.
       </p>
     </section>
   );
+}
+
+/** How much lies between the cheapest and dearest offer, summed over scans. */
+function spreadAcross(scans: ScanSummary[]): number {
+  return scans.reduce((total, scan) => {
+    const { lowNpr, highNpr } = scan.summary;
+    return total + (lowNpr !== null && highNpr !== null ? highNpr - lowNpr : 0);
+  }, 0);
 }

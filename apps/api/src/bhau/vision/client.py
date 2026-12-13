@@ -135,6 +135,15 @@ class VisionClient:
         Raises:
             NoVisionModelAvailableError: no model produced a usable answer.
         """
+        if not self._api_key:
+            # Without this the request goes out with "Bearer " and httpx
+            # rejects it as a malformed header -- so a missing environment
+            # variable surfaces to the user as an illegal header value
+            # rather than as a missing environment variable.
+            raise NoVisionModelAvailableError(
+                "No OpenRouter API key is configured, so products cannot be identified"
+            )
+
         if not self._models:
             raise NoVisionModelAvailableError("No vision models are configured")
 

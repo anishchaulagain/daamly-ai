@@ -220,3 +220,21 @@ def test_malformed_request_is_not_retried_against_every_model() -> None:
         _client(handler).identify(IMAGE)
 
     assert attempted == ["model-a:free"]
+
+
+def test_a_missing_api_key_says_so() -> None:
+    """Without this the request goes out with a bare "Bearer " and httpx
+    rejects it, so a missing environment variable reaches the user as an
+    illegal header value rather than as a missing environment variable."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("no request should be made without a key")
+
+    client = VisionClient(
+        api_key="",
+        models=["model-a:free"],
+        http=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+    with pytest.raises(NoVisionModelAvailableError, match="API key"):
+        client.identify(IMAGE)
