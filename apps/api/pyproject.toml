@@ -13,16 +13,20 @@ dependencies = [
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
     "python-multipart>=0.0.12",
-
     # Stage 0 — ingest
     "pymupdf>=1.24",       # PDF text-layer extraction and page rendering
     "pillow>=11.0",        # image decode, EXIF transpose, resize
     "pillow-heif>=0.20",   # HEIC/HEIF — the default iPhone camera format
     "imagehash>=4.3",      # perceptual hashing for near-duplicate detection
-
     # Stage 1 — vision
     "httpx>=0.28",         # OpenRouter client; MockTransport covers it in tests
     "tenacity>=9.0",       # backoff for transient upstream failures
+    # Stage 2 — OCR and barcodes
+    # zxing-cpp over pyzbar: it ships self-contained wheels, where pyzbar needs
+    # a separate libzbar DLL that is awkward to guarantee on Windows.
+    "zxing-cpp>=2.2",
+    "paddleocr>=3.0",
+    "paddlepaddle>=3.0",
 ]
 
 [build-system]
