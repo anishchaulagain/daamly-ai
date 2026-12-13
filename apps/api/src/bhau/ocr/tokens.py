@@ -1,0 +1,189 @@
+"""Harvesting high-signal fragments from extracted text.
+
+A quotation or product label is mostly noise for matching purposes. Three
+kinds of fragment actually discriminate between products: model numbers,
+capacities, and prices. This module finds those and ignores everything else.
+
+The parsing is deliberately conservative. A PAN number or a mobile number
+mistaken for a price would poison every statistic the comparison computes, and
+a guessed variant is worse than an unknown one -- so anything ambiguous is left
+out rather than guessed at.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Hashable, Iterable
+from dataclasses import dataclass, field
+
+# Devanagari digits, U+0966..U+096F. Nepali shop signage, handwritten
+# quotations and printed price lists use them routinely, so text reaching here
+# may be in either script -- or both in one line.
+_DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+
+# A model number: letters then digits, optionally hyphenated through further
+# groups. One leading letter is allowed because real model numbers often have
+# only one (X1502ZA, V15, G15); at least three digits are required so "Qty: 1"
+# and "VAT 13%" cannot match.
+_MODEL_NUMBER = re.compile(
+    r"\b([A-Z]{1,8}[-\s]?\d{3,}[A-Z\d]*(?:-[A-Z\d]+)*)\b",
+    re.IGNORECASE,
+)
+
+# Labels that precede a number which is emphatically not a product.
+#
+# A PAN or mobile number has exactly the same letters-then-digits shape as a
+# model number, and quotations carry both. Feeding one to the search stage
+# sends it hunting for a product that does not exist.
+_NOT_A_PRODUCT_LABEL = frozenset(
+    {
+        "PAN",
+        "VAT",
+        "GSTIN",
+        "TEL",
+        "PH",
+        "PHONE",
+        "MOB",
+        "MOBILE",
+        "CONTACT",
+        "INV",
+        "INVOICE",
+        "REF",
+        "BILL",
+        "QTY",
+        "NO",
+    }
+)
+
+# A run of digits this long, with no letters after it, is an account, phone or
+# registration number rather than a model. Real model numbers interleave
+# letters or stay short.
+_MAX_BARE_DIGIT_RUN = 7
+
+_LEADING_LETTERS = re.compile(r"^([A-Z]+)", re.IGNORECASE)
+_TRAILING_DIGIT_RUN = re.compile(r"(\d+)$")
+
+_CAPACITY = re.compile(r"\b(\d{1,5})\s*(GB|TB|MB)\b", re.IGNORECASE)
+
+# Capacity immediately followed by its role. Only an explicit label assigns
+# one; the text saying "256GB" alone does not reveal whether that is memory or
+# storage.
+_RAM_LABELLED = re.compile(r"\b(\d{1,5})\s*(GB|TB|MB)\s*(?:of\s+)?(RAM|memory)\b", re.IGNORECASE)
+_STORAGE_LABELLED = re.compile(
+    r"\b(\d{1,5})\s*(GB|TB|MB)\s*(SSD|HDD|NVMe|eMMC|storage|ROM|disk)\b",
+    re.IGNORECASE,
+)
+
+# A price must be marked as currency. An unlabelled number is never read as
+# one: that is how PAN numbers and phone numbers get in.
+#
+# The digit group accepts both Western grouping (129,999) and South Asian lakh
+# grouping (1,29,999), because Nepali price lists use both.
+_AMOUNT = r"\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})?|\d+"
+_PRICE_PREFIXED = re.compile(
+    rf"(?:NPR|Rs\.?|रु\.?|₹)\s*({_AMOUNT})",
+    re.IGNORECASE,
+)
+# "45000/-" -- ubiquitous on Kathmandu price tags.
+_PRICE_SUFFIXED = re.compile(rf"({_AMOUNT})\s*/-")
+
+_PERCENTAGE = re.compile(r"\d+(?:\.\d+)?\s*%")
+
+
+@dataclass(frozen=True, slots=True)
+class HarvestedTokens:
+    """Fragments worth feeding into the search and matching stages."""
+
+    model_numbers: list[str] = field(default_factory=list)
+    capacities: list[str] = field(default_factory=list)
+    prices_npr: list[int] = field(default_factory=list)
+    ram: str | None = None
+    """Memory size, set only when the text labels it as such."""
+    storage: str | None = None
+    """Storage size, set only when the text labels it as such."""
+
+
+def _normalise_digits(text: str) -> str:
+    return text.translate(_DEVANAGARI_DIGITS)
+
+
+def _looks_like_a_model_number(token: str) -> bool:
+    """Reject matches that are registration or contact numbers in disguise."""
+    prefix = _LEADING_LETTERS.match(token)
+    if prefix and prefix.group(1).upper() in _NOT_A_PRODUCT_LABEL:
+        return False
+
+    tail = _TRAILING_DIGIT_RUN.search(token)
+    return not (tail and len(tail.group(1)) > _MAX_BARE_DIGIT_RUN)
+
+
+def _normalise_capacity(value: str, unit: str) -> str:
+    return f"{int(value)}{unit.upper()}"
+
+
+def _to_rupees(amount: str) -> int | None:
+    """Parse a grouped amount into whole rupees.
+
+    Separators are simply stripped rather than validated by position, so
+    Western and South Asian grouping both parse to the same number. Paisa are
+    discarded: Nepali retail prices are quoted in whole rupees, and a stray
+    decimal is far more likely to be OCR noise than a real fraction.
+    """
+    cleaned = amount.replace(",", "")
+    try:
+        return int(float(cleaned))
+    except ValueError:
+        return None
+
+
+def _unique[T: Hashable](values: Iterable[T]) -> list[T]:
+    """Deduplicate while preserving first-seen order.
+
+    Order carries meaning here: the first model number on a quotation is
+    usually the product being quoted, and later ones are accessories.
+    """
+    seen: set[T] = set()
+    out: list[T] = []
+    for value in values:
+        if value not in seen:
+            seen.add(value)
+            out.append(value)
+    return out
+
+
+def harvest_tokens(text: str) -> HarvestedTokens:
+    """Extract model numbers, capacities and prices from text."""
+    if not text or not text.strip():
+        return HarvestedTokens()
+
+    normalised = _normalise_digits(text)
+
+    # Percentages are removed before price scanning so "13% on Rs. 20,000"
+    # cannot contribute 13 as an amount.
+    for_prices = _PERCENTAGE.sub(" ", normalised)
+
+    capacities = [_normalise_capacity(value, unit) for value, unit in _CAPACITY.findall(normalised)]
+
+    ram_match = _RAM_LABELLED.search(normalised)
+    storage_match = _STORAGE_LABELLED.search(normalised)
+
+    prices: list[int] = []
+    for pattern in (_PRICE_PREFIXED, _PRICE_SUFFIXED):
+        for raw in pattern.findall(for_prices):
+            rupees = _to_rupees(raw)
+            if rupees is not None and rupees > 0:
+                prices.append(rupees)
+
+    return HarvestedTokens(
+        model_numbers=_unique(
+            token
+            for token in (
+                match.upper().replace(" ", "-") for match in _MODEL_NUMBER.findall(normalised)
+            )
+            if _looks_like_a_model_number(token)
+        ),
+        capacities=_unique(capacities),
+        prices_npr=_unique(prices),
+        ram=_normalise_capacity(*ram_match.groups()[:2]) if ram_match else None,
+        storage=_normalise_capacity(*storage_match.groups()[:2]) if storage_match else None,
+    )
