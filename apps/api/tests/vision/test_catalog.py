@@ -112,3 +112,34 @@ def test_malformed_entries_do_not_break_parsing() -> None:
     )
 
     assert [m.id for m in models] == ["good/model:free"]
+
+
+def test_a_generator_that_also_outputs_text_is_not_a_vision_model() -> None:
+    """Seen live: Google's Lyria music models take image input, output text
+    *and audio*, and are priced at zero. "Outputs text" admitted one as the
+    first-choice vision model, and it refused the request because it insists
+    on producing audio. Text-only output is the requirement."""
+    from bhau.vision.catalog import parse_catalog, select_vision_models
+
+    payload = {
+        "data": [
+            {
+                "id": "google/lyria-3-clip-preview",
+                "architecture": {
+                    "input_modalities": ["text", "image"],
+                    "output_modalities": ["text", "audio"],
+                },
+                "pricing": {"prompt": "0", "completion": "0", "image": "0", "request": "0"},
+            },
+            {
+                "id": "google/gemma-4-31b-it:free",
+                "architecture": {
+                    "input_modalities": ["image", "text"],
+                    "output_modalities": ["text"],
+                },
+                "pricing": {"prompt": "0", "completion": "0", "image": "0", "request": "0"},
+            },
+        ]
+    }
+
+    assert select_vision_models(parse_catalog(payload), ()) == ["google/gemma-4-31b-it:free"]

@@ -22,7 +22,6 @@ from bhau.vision.client import (
     NoVisionModelAvailableError,
     VisionAuthError,
     VisionClient,
-    VisionRequestError,
 )
 
 IMAGE = b"\xff\xd8\xff-pretend-this-is-a-jpeg"
@@ -207,19 +206,38 @@ def test_bad_api_key_fails_fast_instead_of_blaming_the_models() -> None:
     assert attempted == ["model-a:free"], "should not have tried the second model"
 
 
-def test_malformed_request_is_not_retried_against_every_model() -> None:
-    """A 400 means we built the request wrong. Another model will reject it
-    identically, so retrying just burns the daily allowance."""
+def test_a_model_rejecting_the_request_falls_through_to_the_next() -> None:
+    """This used to stop the scan, on the theory that a 400 meant we built the
+    request wrong and every model would reject it identically.
+
+    Live traffic disproved that twice: a free model id that had stopped
+    existing, and a music model that refused because it insists on producing
+    audio. Each was one model's problem, and the next model answered.
+    """
     attempted: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        attempted.append(json.loads(request.content)["model"])
+        model = json.loads(request.content)["model"]
+        attempted.append(model)
+        if model == "model-a:free":
+            return httpx.Response(
+                400,
+                json={"error": {"message": 'requires "modalities" to include "audio"'}},
+            )
+        return httpx.Response(200, json=_completion(IDENTITY_JSON))
+
+    identity = _client(handler).identify(IMAGE)
+
+    assert attempted == ["model-a:free", "model-b:free"]
+    assert identity.model_used == "model-b:free"
+
+
+def test_a_request_every_model_rejects_still_ends_the_scan() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(400, json={"error": {"message": "bad request"}})
 
-    with pytest.raises(VisionRequestError):
+    with pytest.raises(NoVisionModelAvailableError, match="HTTP 400"):
         _client(handler).identify(IMAGE)
-
-    assert attempted == ["model-a:free"]
 
 
 def test_a_missing_api_key_says_so() -> None:
