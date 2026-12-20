@@ -191,3 +191,21 @@ class TestSessions:
 
         with unscoped_session(factory) as session:
             assert session.execute(select(ApiSession)).scalars().one().user_agent == "Pixel 8"
+
+
+class TestWhoAmI:
+    def test_me_names_the_signed_in_account(
+        self, client: TestClient, credentials: dict[str, str], token: str
+    ) -> None:
+        body = client.get("/me", headers={"Authorization": f"Bearer {token}"}).json()
+
+        assert body == {"email": credentials["email"], "displayName": None}
+
+    def test_me_never_returns_the_password_hash(self, client: TestClient, token: str) -> None:
+        body = client.get("/me", headers={"Authorization": f"Bearer {token}"}).text
+
+        assert "scrypt" not in body
+        assert "password" not in body.lower()
+
+    def test_me_requires_a_session(self, client: TestClient) -> None:
+        assert client.get("/me").status_code == 401

@@ -27,6 +27,7 @@ export type Driver = Schemas["DriverResponse"];
 export type Allowance = Schemas["AllowanceResponse"];
 export type Session = Schemas["SessionResponse"];
 export type Job = Schemas["JobResponse"];
+export type Me = Schemas["MeResponse"];
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -147,6 +148,10 @@ export function listScans(token: string): Promise<Result<ScanSummary[]>> {
 
 export function getScan(token: string, id: string): Promise<Result<Scan>> {
   return request<Scan>(`/scans/${id}`, { token });
+}
+
+export function getMe(token: string): Promise<Result<Me>> {
+  return request<Me>("/me", { token });
 }
 
 export function getAllowance(token: string): Promise<Result<Allowance>> {

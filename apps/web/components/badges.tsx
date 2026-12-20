@@ -1,19 +1,9 @@
+import { Badge } from "@/components/ui/badge";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Driver, PricedRow } from "@/lib/api/client";
+import { cn } from "@/lib/utils";
 
-/** The driver names the API can send, taken from the generated schema. */
 type PriceDriver = Driver["driver"];
-
-/** The match verdicts the API can send. */
-type MatchVerdict = PricedRow["matchVerdict"];
-
-/**
- * Why a price is the price it is.
- *
- * Each badge carries the seller's own words in its tooltip, so "Grey import"
- * is something the reader can check against the listing rather than a claim
- * they have to take from us. Three tones only: reassuring, doubtful, neutral.
- * A badge for every fact in a dozen colours would be decoration.
- */
 
 const LABELS: Record<PriceDriver, string> = {
   official_warranty: "Official warranty",
@@ -31,67 +21,57 @@ const LABELS: Record<PriceDriver, string> = {
 const DOUBTFUL = new Set<PriceDriver>(["grey_import", "no_warranty", "no_bill", "used"]);
 const REASSURING = new Set<PriceDriver>(["official_warranty", "vat_bill"]);
 
-export function DriverBadge({ evidence }: { evidence: Driver }) {
-  const { driver, quote } = evidence;
-
-  const tone = DOUBTFUL.has(driver)
-    ? "border-rust/30 bg-rust/8 text-rust"
-    : REASSURING.has(driver)
-      ? "border-verdigris/25 bg-verdigris/8 text-verdigris"
-      : "border-rule bg-paper-sunk text-ink-soft";
-
-  return (
-    <span
-      title={`The listing says: "${quote}"`}
-      className={`inline-flex items-center rounded-sm border px-1.5 py-0.5 text-xs ${tone}`}
-    >
-      {LABELS[driver]}
-    </span>
-  );
-}
-
 /**
- * How sure the matcher is that this listing is the same product.
- *
- * Shown on every row rather than only on doubtful ones. A confidence mark
- * that appears solely when something is wrong teaches people to read its
- * absence as certainty, which is not what absence means.
+ * Why a price is the price it is. The tooltip quotes the seller's own words,
+ * so "Grey import" is something to check against the listing, not a claim to
+ * take on trust.
  */
-export function MatchBadge({
-  verdict,
-  confidence,
-  reasons,
-}: {
-  verdict: MatchVerdict;
-  confidence: number;
-  reasons: string[];
-}) {
-  const label =
-    verdict === "exact"
-      ? "Exact match"
-      : verdict === "variant"
-        ? "Different configuration"
-        : `${Math.round(confidence * 100)}% match`;
-
-  const tone =
-    verdict === "exact"
-      ? "text-verdigris"
-      : verdict === "variant"
-        ? "text-rust"
-        : "text-ink-faint";
+export function DriverBadge({ evidence }: { evidence: Driver }) {
+  const tone = DOUBTFUL.has(evidence.driver)
+    ? "border-warning/40 text-warning"
+    : REASSURING.has(evidence.driver)
+      ? "border-success/40 text-success"
+      : "text-muted-foreground";
 
   return (
-    <span title={reasons.join(" · ")} className={`text-xs ${tone}`}>
-      {label}
-    </span>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Badge variant="outline" className={cn("cursor-default font-normal", tone)}>
+          {LABELS[evidence.driver]}
+        </Badge>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-64">The listing says: &ldquo;{evidence.quote}&rdquo;</TooltipContent>
+    </Tooltip>
   );
 }
 
-/** A price we do not believe. */
-export function OutlierNote() {
+/** How sure the matcher is, with its reasons on hover. Shown on every row. */
+export function MatchLabel({ row }: { row: PricedRow }) {
+  const label =
+    row.matchVerdict === "exact"
+      ? "Exact"
+      : row.matchVerdict === "variant"
+        ? "Other config"
+        : `${Math.round(row.matchConfidence * 100)}%`;
+  const tone =
+    row.matchVerdict === "exact"
+      ? "text-success"
+      : row.matchVerdict === "variant"
+        ? "text-warning"
+        : "text-muted-foreground";
+
   return (
-    <span className="text-xs text-rust">
-      Price looks wrong — left out of the comparison
-    </span>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className={cn("figures cursor-default whitespace-nowrap", tone)}>{label}</span>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-72">
+        <ul className="space-y-0.5">
+          {row.matchReasons.map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
+      </TooltipContent>
+    </Tooltip>
   );
 }

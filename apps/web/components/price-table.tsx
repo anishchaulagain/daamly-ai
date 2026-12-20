@@ -1,112 +1,105 @@
-import { npr } from "@/lib/format";
+import { ExternalLinkIcon } from "lucide-react";
+import { DriverBadge, MatchLabel } from "@/components/badges";
+import { Badge } from "@/components/ui/badge";
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import type { PricedRow } from "@/lib/api/client";
-import { DriverBadge, MatchBadge, OutlierNote } from "./badges";
+import { npr } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 /**
- * The comparison itself, as a ledger rather than a grid of cards.
- *
- * Rows share one set of columns so prices sit under each other and can be
- * read down in one pass. Cards would give every seller its own box and make
- * the one comparison the page exists for -- how much more is this than the
- * cheapest -- something the reader has to do in their head.
- *
- * Every row carries what made its price: a number with no explanation invites
- * the reader to take the cheapest, and the cheapest is usually cheapest for a
- * reason they would have paid to avoid.
+ * Listings as a shadcn table: one set of columns, so prices read straight
+ * down. Every row carries what made its price, because the cheapest listing
+ * is usually cheapest for a reason the buyer would have paid to avoid.
  */
 export function PriceTable({
   rows,
-  caption,
   rank = "headline",
 }: {
   rows: PricedRow[];
-  caption?: string;
-  /**
-   * Whether this table sets the price.
-   *
-   * Only one table on a page does. Used stock and other configurations are
-   * cheaper for reasons that disqualify them, so calling their first row
-   * "best price" would recommend a different product -- the exact confusion
-   * the separation exists to prevent.
-   */
+  /** Only the headline table may name a best price; the others are other products. */
   rank?: "headline" | "aside";
 }) {
   if (rows.length === 0) return null;
 
-  return (
-    <div>
-      {caption && <p className="mb-3 text-sm text-ink-soft">{caption}</p>}
-
-      <ol className="border-t border-rule">
-        {rows.map((row) => (
-          <Row key={row.id} row={row} rank={rank} />
-        ))}
-      </ol>
-    </div>
-  );
-}
-
-function Row({ row, rank }: { row: PricedRow; rank: "headline" | "aside" }) {
-  const cheapest = row.deltaVsBestNpr === 0 && !row.isOutlier;
-  const best = cheapest && rank === "headline";
+  // When no seller states delivery, say it once rather than on every row.
+  const noneStateDelivery = rows.every((row) => !row.shippingKnown);
 
   return (
-    <li
-      className={`border-b border-rule py-4 ${row.isOutlier ? "opacity-55" : ""} ${
-        best ? "bg-brass/6 -mx-3 px-3" : ""
-      }`}
-    >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
-        <div className="min-w-0 flex-1 basis-80">
-          <div className="flex items-baseline gap-2">
-            <span className="font-semibold">{row.store}</span>
-            {best && <span className="text-xs text-brass">best price</span>}
-          </div>
+    <div className="overflow-hidden rounded-lg border">
+      <Table className="table-fixed">
+        <TableHeader className="bg-muted/50">
+          <TableRow>
+            <TableHead className="pl-4">Seller</TableHead>
+            <TableHead className="w-28 text-right sm:w-32">Price</TableHead>
+            <TableHead className="hidden w-32 text-right sm:table-cell">Difference</TableHead>
+            <TableHead className="hidden w-28 pr-4 text-right sm:table-cell">Match</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((row) => {
+            const cheapest = row.deltaVsBestNpr === 0 && !row.isOutlier;
+            const best = cheapest && rank === "headline";
 
-          <a
-            href={row.url}
-            className="mt-0.5 block max-w-[62ch] text-sm text-ink-soft underline decoration-rule underline-offset-4 hover:decoration-brass"
-          >
-            {row.title}
-          </a>
-        </div>
-
-        <div className="text-right">
-          <div className="figures text-xl font-semibold">{npr(row.landedNpr)}</div>
-
-          <div className="figures text-sm text-ink-faint">
-            {row.isOutlier ? (
-              <OutlierNote />
-            ) : best ? (
-              "the one to beat"
-            ) : cheapest ? (
-              "cheapest in this group"
-            ) : (
-              `${npr(row.deltaVsBestNpr)} more`
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
-        {row.drivers.map((evidence) => (
-          <DriverBadge key={evidence.driver} evidence={evidence} />
-        ))}
-
-        {!row.shippingKnown && (
-          <span className="text-xs text-ink-faint">
-            Delivery not stated, so this total may be low
-          </span>
+            return (
+              <TableRow key={row.id} className={cn(row.isOutlier && "opacity-50")}>
+                <TableCell className="py-3 pl-4 whitespace-normal">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate font-medium">{row.store || "Unknown seller"}</span>
+                    {best && <Badge>Best price</Badge>}
+                  </div>
+                  <a
+                    href={row.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="group mt-0.5 flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+                  >
+                    <span className="truncate">{row.title}</span>
+                    <ExternalLinkIcon className="size-3 shrink-0 opacity-0 group-hover:opacity-100" />
+                  </a>
+                  {(row.drivers.length > 0 || row.isOutlier || (!row.shippingKnown && !noneStateDelivery)) && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {row.isOutlier && (
+                        <Badge variant="destructive">Price looks wrong, not compared</Badge>
+                      )}
+                      {row.drivers.map((evidence) => (
+                        <DriverBadge key={evidence.driver} evidence={evidence} />
+                      ))}
+                      {!row.shippingKnown && !noneStateDelivery && (
+                        <span className="text-xs text-muted-foreground">Delivery not stated</span>
+                      )}
+                    </div>
+                  )}
+                </TableCell>
+                <TableCell className="figures text-right align-top font-medium">
+                  {npr(row.landedNpr)}
+                  <div className="text-xs font-normal text-muted-foreground sm:hidden">
+                    {cheapest ? (best ? "best" : "cheapest") : `+${npr(row.deltaVsBestNpr)}`}
+                  </div>
+                </TableCell>
+                <TableCell className="figures hidden text-right align-top text-muted-foreground sm:table-cell">
+                  {row.isOutlier ? "—" : cheapest ? (best ? "best" : "cheapest") : `+${npr(row.deltaVsBestNpr)}`}
+                </TableCell>
+                <TableCell className="hidden pr-4 text-right align-top sm:table-cell">
+                  <MatchLabel row={row} />
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+        {noneStateDelivery && (
+          <TableCaption className="mt-0 border-t bg-muted/50 py-2.5 text-left text-xs">
+            <span className="pl-4">No seller states a delivery charge, so every total may be a little low.</span>
+          </TableCaption>
         )}
-
-        <span className="ml-auto">
-          <MatchBadge
-            verdict={row.matchVerdict}
-            confidence={row.matchConfidence}
-            reasons={row.matchReasons}
-          />
-        </span>
-      </div>
-    </li>
+      </Table>
+    </div>
   );
 }

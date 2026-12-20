@@ -1,95 +1,149 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
-/* Bhau's palette comes from the Kathmandu market rather than a UI kit: the
-   verdigris that grows on brass weighing scales and temple roofs, the brass
-   underneath it, and the cool grey of ledger paper. Rust appears only where
-   something needs doubting -- a grey import, a missing bill, a price that
-   looks like a parsing error. */
-@theme {
-  --color-paper: #f3f4f0;
-  --color-paper-sunk: #e9ebe5;
-  --color-ink: #141f1c;
-  --color-ink-soft: #4e5c57;
-  --color-ink-faint: #7d8a85;
+@custom-variant dark (&:is(.dark *));
 
-  --color-verdigris: #1c4c44;
-  --color-verdigris-deep: #12332e;
-  --color-verdigris-lift: #2d6b60;
+/* shadcn/ui's neutral theme (radix-nova), unchanged, plus two tokens it does
+   not define: success and warning, for a scan's state. Every component in
+   the dashboard reads these names, so restyling the whole app is an edit to
+   this file and nothing else.
 
-  --color-brass: #ae8023;
-  --color-brass-bright: #d6a849;
+   Dark mode is a class set by next-themes rather than a media query, so the
+   user can choose it as well as follow the system. */
+:root {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --success: oklch(0.6 0.15 150);
+  --warning: oklch(0.72 0.16 65);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+}
 
-  --color-rust: #9e3f27;
-  --color-rust-soft: #c4705a;
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --success: oklch(0.72 0.16 150);
+  --warning: oklch(0.8 0.15 75);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.488 0.243 264.376);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.627 0.265 303.9);
+  --chart-5: oklch(0.645 0.246 16.439);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+}
 
-  --color-rule: #d7dad3;
-  --color-rule-dark: #2f5a52;
+@theme inline {
+  /* Geist has no Devanagari, so रु and भ fall through to a face that does,
+     chosen rather than left to whichever the OS finds first. */
+  --font-sans: var(--font-geist-sans), "Noto Sans Devanagari", "Nirmala UI", ui-sans-serif,
+    system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), "Noto Sans Devanagari", "Nirmala UI", ui-monospace,
+    monospace;
 
-  --font-sans: "Mukta", ui-sans-serif, system-ui, sans-serif;
-
-  --text-figure: 2.75rem;
-  --text-figure--line-height: 1;
-  --text-figure--letter-spacing: -0.02em;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
 }
 
 @layer base {
-  html {
-    -webkit-text-size-adjust: 100%;
+  * {
+    @apply border-border outline-ring/50;
   }
 
   body {
-    background: var(--color-paper);
-    color: var(--color-ink);
-    font-family: var(--font-sans);
-    font-weight: 400;
-    /* Mukta sets fairly tight by default and this is a reading interface. */
-    line-height: 1.55;
+    @apply bg-background text-foreground;
+    -webkit-font-smoothing: antialiased;
   }
 
-  /* Money is for comparing, so every figure occupies the same width however
-     many ones and sevens it contains. Columns of prices that shimmy as you
-     read down them are hard to compare, which is the only thing they are
-     for. */
+  /* Prices use tabular numerals so columns of rupees line up -- comparing
+     them is the only thing they are for. */
   .figures {
     font-variant-numeric: tabular-nums;
-    font-feature-settings: "tnum" 1;
   }
-
-  :focus-visible {
-    outline: 2px solid var(--color-brass);
-    outline-offset: 2px;
-    border-radius: 2px;
-  }
-
-  ::selection {
-    background: var(--color-brass-bright);
-    color: var(--color-verdigris-deep);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-}
-
-/* The one piece of motion on the page: the spread bar draws itself once, so
-   the eye lands on the gap between the cheapest and dearest offer before it
-   reads anything else. Nothing else animates on load. */
-@keyframes draw-span {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
-
-.span-draw {
-  transform-origin: left center;
-  animation: draw-span 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
