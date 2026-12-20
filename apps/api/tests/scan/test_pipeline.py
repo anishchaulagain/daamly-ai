@@ -467,3 +467,112 @@ def _checkerboard() -> bytes:
     buffer = io.BytesIO()
     image.save(buffer, format="JPEG")
     return buffer.getvalue()
+
+
+def quotation_pdf(item: str = "Dell Vostro 15 3520 Laptop") -> bytes:
+    """A text-layer PDF quotation, the shape Nepali shops send."""
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((60, 90), "KATHMANDU COMPUTER CENTRE  PAN 601234567", fontsize=11)
+    page.insert_text((60, 130), f"Item: {item}", fontsize=11)
+    page.insert_text((60, 150), "Memory: 16GB DDR4   Storage: 512GB SSD", fontsize=10)
+    page.insert_text((60, 180), "Total: Rs 1,31,500", fontsize=11)
+    return bytes(doc.tobytes())
+
+
+class FakeReader:
+    def __init__(self, fails: bool = False) -> None:
+        self.fails = fails
+        self.texts: list[str] = []
+
+    def identify(self, text: str) -> ProductIdentity:
+        self.texts.append(text)
+        if self.fails:
+            raise NoVisionModelAvailableError("every text model failed")
+        return ProductIdentity(
+            brand="Dell", product_type="laptop", model_guess="Vostro 15 3520", confidence=0.9
+        )
+
+
+class TestQuotations:
+    """Found live: a PDF reading "Item: Dell Vostro 15 3520 Laptop" produced
+    a query with no brand and no model, because only the vision model ever
+    supplied either and a text-layer PDF rightly skips it."""
+
+    def test_a_quotation_is_read_and_searched(
+        self, factory: sessionmaker[Session], alice: uuid.UUID, vision: FakeVision
+    ) -> None:
+        reader = FakeReader()
+        pipeline = ScanPipeline(factory, vision=vision, search=FakeSearch(), reader=reader)
+
+        report = pipeline.run(alice, quotation_pdf())
+
+        assert report.status is ScanStatus.COMPLETE
+        assert report.query is not None
+        assert report.query.display_name == "Dell Vostro 15 3520"
+        assert "Dell Vostro 15 3520" in reader.texts[0]
+        assert vision.calls == 0, "a PDF has no image; the vision model must not be called"
+
+    def test_the_quotations_own_price_is_kept_for_comparison(
+        self, factory: sessionmaker[Session], alice: uuid.UUID, vision: FakeVision
+    ) -> None:
+        """The quoted price is what the whole comparison judges."""
+        pipeline = ScanPipeline(factory, vision=vision, search=FakeSearch(), reader=FakeReader())
+
+        report = pipeline.run(alice, quotation_pdf())
+
+        assert report.query is not None
+        assert 131_500 in report.query.observed_prices_npr
+
+    def test_capacities_from_the_text_still_constrain_matching(
+        self, factory: sessionmaker[Session], alice: uuid.UUID, vision: FakeVision
+    ) -> None:
+        pipeline = ScanPipeline(factory, vision=vision, search=FakeSearch(), reader=FakeReader())
+
+        report = pipeline.run(alice, quotation_pdf())
+
+        assert report.query is not None
+        assert report.query.variant.storage == "512GB"
+
+    def test_reading_a_quotation_costs_no_more_than_a_photo(
+        self, factory: sessionmaker[Session], alice: uuid.UUID, vision: FakeVision
+    ) -> None:
+        """The reader spends the request vision would have spent, so the
+        reservation still covers the whole scan."""
+        pipeline = ScanPipeline(factory, vision=vision, search=FakeSearch(), reader=FakeReader())
+
+        pipeline.run(alice, quotation_pdf())
+
+        with owned_session(factory, alice) as session:
+            assert QuotaLedger(session).allowance().spent == REQUESTS_PER_SCAN
+
+    def test_a_failed_read_stops_the_scan_with_a_reason(
+        self, factory: sessionmaker[Session], alice: uuid.UUID, vision: FakeVision
+    ) -> None:
+        pipeline = ScanPipeline(
+            factory, vision=vision, search=FakeSearch(), reader=FakeReader(fails=True)
+        )
+
+        report = pipeline.run(alice, quotation_pdf())
+
+        assert report.status is ScanStatus.FAILED
+        assert report.failure_reason is not None
+        assert "quotation" in report.failure_reason.lower()
+
+    def test_without_a_reader_a_quotation_still_degrades_cleanly(
+        self, factory: sessionmaker[Session], alice: uuid.UUID, vision: FakeVision
+    ) -> None:
+        """No key configured: the old behaviour, not a crash -- and no
+        product name invented to fill the gap. Whether the search then runs
+        is the real search stage's decision (it pauses for confirmation),
+        which this fake does not model."""
+        pipeline = ScanPipeline(factory, vision=vision, search=FakeSearch())
+
+        report = pipeline.run(alice, quotation_pdf())
+
+        assert vision.calls == 0
+        assert report.query is not None
+        assert report.query.brand is None
+        assert report.query.needs_confirmation

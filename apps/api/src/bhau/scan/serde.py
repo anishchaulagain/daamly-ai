@@ -124,6 +124,7 @@ def query_to_payload(query: ProductQuery) -> dict[str, Any]:
             "ram": query.variant.ram,
             "color": query.variant.color,
             "size": query.variant.size,
+            "cpu": query.variant.cpu,
         },
         "identifiers": {
             "ean": query.identifiers.ean,
@@ -154,6 +155,7 @@ def query_from_payload(payload: dict[str, Any]) -> ProductQuery:
             ram=_text(variant.get("ram")),
             color=_text(variant.get("color")),
             size=_text(variant.get("size")),
+            cpu=_text(variant.get("cpu")),
         ),
         identifiers=Identifiers(
             ean=_text(identifiers.get("ean")),

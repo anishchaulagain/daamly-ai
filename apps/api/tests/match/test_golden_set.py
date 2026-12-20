@@ -77,7 +77,12 @@ def _query(spec: dict[str, Any]) -> ProductQuery:
         brand=spec.get("brand"),
         model=spec.get("model"),
         category=spec.get("category"),
-        variant=Variant(storage=spec.get("storage"), ram=spec.get("ram"), color=spec.get("color")),
+        variant=Variant(
+            storage=spec.get("storage"),
+            ram=spec.get("ram"),
+            color=spec.get("color"),
+            cpu=spec.get("cpu"),
+        ),
         identifiers=Identifiers(ean=spec.get("ean"), upc=spec.get("upc"), mpn=spec.get("mpn")),
     )
 

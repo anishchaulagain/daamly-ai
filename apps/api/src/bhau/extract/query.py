@@ -29,10 +29,13 @@ class Variant:
     ram: str | None = None
     color: str | None = None
     size: str | None = None
+    cpu: str | None = None
+    """Processor family. An i3 and an i7 build share a model name and often
+    their RAM and storage, and are tens of thousands of rupees apart."""
 
     @property
     def is_empty(self) -> bool:
-        return not any((self.storage, self.ram, self.color, self.size))
+        return not any((self.storage, self.ram, self.color, self.size, self.cpu))
 
 
 @dataclass(frozen=True, slots=True)

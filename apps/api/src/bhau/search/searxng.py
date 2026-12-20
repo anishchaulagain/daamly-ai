@@ -13,7 +13,8 @@ import json
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeGuard
+from urllib.parse import urlparse
 
 import httpx
 
@@ -126,7 +127,18 @@ class SearxngClient:
                 continue
 
             url = entry.get("url")
-            if not url or url in seen:
+            if not _is_linkable(url):
+                # Seen live: 42 of 62 listings in one scan arrived as
+                # "http:///go/v1/..." -- an engine's redirect path with no
+                # host. A row that cannot link to its seller fails the one
+                # thing every row must do, has no store to attribute it to,
+                # and still entered matching and the price statistics. The
+                # engine responsible varied by the minute, so the guard is
+                # here at the boundary rather than per engine.
+                logger.info("dropped a result with no usable host: %r", str(url)[:80])
+                continue
+
+            if url in seen:
                 # Metasearch aggregates engines, so one listing arrives several
                 # times. Counting it twice would skew every price statistic
                 # computed downstream.
@@ -146,3 +158,16 @@ class SearxngClient:
                 break
 
         return out
+
+
+def _is_linkable(url: object) -> TypeGuard[str]:
+    """Whether a result URL can be opened, and attributed to a store.
+
+    An absolute http(s) URL with a host. Relative paths, scheme-only URLs and
+    anything not a string all fail.
+    """
+    if not isinstance(url, str) or not url:
+        return False
+
+    parsed = urlparse(url)
+    return parsed.scheme in ("http", "https") and bool(parsed.hostname)

@@ -200,3 +200,52 @@ class TestSpecificationLabels:
         cost the strongest matching signal the pipeline can read off a
         label."""
         assert expected in harvest_tokens(text).model_numbers
+
+
+class TestProcessorFamily:
+    """Seen live: the cheapest "match" for an i5 quotation was an i3 machine,
+    and the reported spread was 97%. Capacities alone cannot tell them apart:
+    the builds share a model name and often their RAM and storage."""
+
+    @pytest.mark.parametrize(
+        ("text", "family"),
+        [
+            ("Intel Core i5 1235U 12th Gen", "i5"),
+            ("Dell Vostro 3520 i3-1215U 8GB", "i3"),
+            ("Core i7-1355U", "i7"),
+            ("Model VOS-3520-I5", "i5"),
+            ("Ryzen 7 7730U", "Ryzen 7"),
+            ("Core Ultra 7 155H", "Ultra 7"),
+            ("Apple MacBook Air M2", "M2"),
+            ("MacBook Pro M3 Pro 18GB", "M3 Pro"),
+            ("HP 15s Celeron N4500", "Celeron"),
+        ],
+    )
+    def test_a_stated_family_is_read(self, text: str, family: str) -> None:
+        from bhau.ocr.tokens import processor_family
+
+        assert processor_family(text) == family
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Dell Vostro 15 3520 Laptop",
+            # Two families name no one configuration; picking either would
+            # be a guess presented as a fact.
+            "Available in i5 and i7",
+            # A drive slot, not an Apple chip.
+            "512GB M2 NVMe SSD",
+        ],
+    )
+    def test_no_single_family_reads_as_none(self, text: str) -> None:
+        from bhau.ocr.tokens import processor_family
+
+        assert processor_family(text) is None
+
+    def test_an_m2_drive_does_not_hide_the_real_processor(self) -> None:
+        from bhau.ocr.tokens import processor_family
+
+        assert processor_family("Dell Vostro i5 512GB M2 NVMe SSD") == "i5"
+
+    def test_the_harvester_reports_it(self) -> None:
+        assert harvest_tokens("Processor: Intel Core i5 1235U").cpu == "i5"

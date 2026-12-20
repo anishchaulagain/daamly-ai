@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from bhau.core.db import create_all, create_db_engine, create_session_factory
 from bhau.core.settings import Settings, get_settings
+from bhau.extract.reader import TextReader
 from bhau.ocr.engine import PaddleEngine
 from bhau.reason.verdict import VerdictClient
 from bhau.scan.pipeline import ScanPipeline
@@ -94,6 +95,11 @@ def build_pipeline(settings: Settings, sessions: sessionmaker[Session]) -> ScanP
         search=search,
         ocr_engine=PaddleEngine(),
         verdict=VerdictClient(settings.openrouter_api_key, registry=text_models)
+        if settings.models_available
+        else None,
+        # Reads PDF quotations, which have no image for the vision model. It
+        # shares the text registry: same free models, same failover.
+        reader=TextReader(settings.openrouter_api_key, registry=text_models)
         if settings.models_available
         else None,
         daily_limit=settings.daily_request_limit,

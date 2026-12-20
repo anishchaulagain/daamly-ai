@@ -144,3 +144,51 @@ class TestFailure:
             raise httpx.ConnectError("no route to host")
 
         assert client(handler).search("laptop") == []
+
+
+class TestUnlinkableResults:
+    """Seen live: 42 of 62 listings in one scan arrived as
+    "http:///go/v1/AdSTt2zw..." -- an engine's redirect path with no host.
+
+    Every one entered matching and the price statistics with an empty store
+    name, and none could link to a seller -- the one thing every row must do.
+    Which engine did it changed by the minute, so the guard sits at the
+    boundary.
+    """
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http:///go/v1/AdSTt2zwUyRHayfyIAELW4M3tXOHqvwUcD0vPMcZg2Tf",
+            "/go/v1/AdSTt2zwUyRHayfyIAELW4M3",
+            "https://",
+            "javascript:void(0)",
+            "ftp://smartdoko.com/file",
+            "",
+        ],
+    )
+    def test_a_result_with_no_usable_host_is_dropped(self, url: str) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json=payload(result(url=url), result()))
+
+        urls = [found.url for found in client(handler).search("dell vostro")]
+
+        assert urls == ["https://smartdoko.com/product/1"]
+
+    def test_a_non_string_url_is_dropped_rather_than_crashing(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json=payload({"url": 42, "title": "x"}, result()))
+
+        assert len(client(handler).search("dell vostro")) == 1
+
+    def test_ordinary_store_urls_are_kept(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                json=payload(
+                    result(url="https://www.daraz.com.np/products/dell-i123.html"),
+                    result(url="http://neostore.com.np/p/1?ref=x"),
+                ),
+            )
+
+        assert len(client(handler).search("dell vostro")) == 2
