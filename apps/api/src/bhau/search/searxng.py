@@ -22,8 +22,16 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_BASE_URL = "http://localhost:8080"
 
-# Engines worth querying for Nepali retail.
-DEFAULT_ENGINES: tuple[str, ...] = ("google", "bing", "duckduckgo", "brave")
+# No engines named by default: the instance's own configuration decides.
+#
+# This used to be ("google", "bing", "duckduckgo", "brave"). On a home IP
+# Google answers 403, Brave 429 and DuckDuckGo a CAPTCHA within a handful of
+# scans, so the hardcoded list collapsed to Bing alone -- 10 results, one on a
+# Nepali site. The instance's defaults on the same query returned 35, fifteen
+# of them Nepali, from engines this list never asked for. Which engines are
+# answering changes by the hour; that belongs in infra/searxng/settings.yml,
+# where it can be changed without a deploy.
+DEFAULT_ENGINES: tuple[str, ...] = ()
 
 DEFAULT_RESULT_LIMIT = 20
 
@@ -76,7 +84,10 @@ class SearxngClient:
                 params={
                     "q": query,
                     "format": "json",
-                    "engines": ",".join(self._engines),
+                    # Omitted entirely when empty: an empty "engines" value is
+                    # not the same as none, and SearXNG reads it as a request
+                    # for no engines at all.
+                    **({"engines": ",".join(self._engines)} if self._engines else {}),
                 },
             )
         except httpx.HTTPError as exc:

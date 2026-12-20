@@ -24,9 +24,11 @@ search:
   safe_search: 0
 
 engines:
-  # The four the plan names. Each is left at its default weight; the search
-  # stage deduplicates by URL, so an engine that finds nothing new costs a
-  # little latency and nothing else.
+  # Google, DuckDuckGo and Brave are the plan's original choices and the
+  # first to stop answering a self-hosted instance: on a home IP, Google
+  # returns 403, Brave 429 and DuckDuckGo a CAPTCHA within a handful of
+  # scans. They stay enabled for when they do answer, and are no longer the
+  # only lane.
   - name: google
     disabled: false
   - name: bing
@@ -34,4 +36,10 @@ engines:
   - name: duckduckgo
     disabled: false
   - name: brave
+    disabled: false
+
+  # Yahoo is Bing-backed but answers on its own rate limit. Disabled by
+  # default in SearXNG; on the day this was written it was one of only three
+  # engines answering from a home IP, alongside Bing and Google's CSE.
+  - name: yahoo
     disabled: false
