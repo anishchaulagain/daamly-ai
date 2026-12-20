@@ -121,6 +121,13 @@ class SearchStage:
             adapter = self._adapters.get(host)
 
             if adapter is None:
+                if _is_not_a_seller(host):
+                    # Seen live: a YouTube unboxing, a Wikipedia article and a
+                    # stock-price page all came back for a laptop query, and
+                    # the unboxing was matched as the product. None of them
+                    # sells anything.
+                    continue
+
                 # A store nobody wrote an adapter for still has a title and a
                 # snippet, and the snippet usually carries the price.
                 # Discarding it would throw away the long tail entirely.
@@ -194,8 +201,56 @@ def _from_search_result(result: SearchResult, host: str) -> Listing:
         title=result.title or host,
         store=host,
         price_text=result.snippet,
-        channel=Channel.RETAIL,
+        channel=Channel.SOCIAL if _matches(host, _SOCIAL_HOSTS) else Channel.RETAIL,
     )
+
+
+# Sites that come back for product queries and sell nothing: video, reference,
+# finance and discussion. Matched on the registrable domain, so subdomains
+# ("en.wikipedia.org", "m.youtube.com") are covered.
+_NOT_A_SELLER_HOSTS = frozenset(
+    {
+        "youtube.com",
+        "youtu.be",
+        "wikipedia.org",
+        "finance.yahoo.com",
+        "reddit.com",
+        "quora.com",
+        "linkedin.com",
+        "pinterest.com",
+        "twitter.com",
+        "x.com",
+        # Nepali tech news and review sites. They publish "price in Nepal"
+        # articles that rank highly for exactly these queries, and the price
+        # in them is indicative, not an offer anyone will honour. Seen live:
+        # thenepalicomment.com's "Specs & Indicative Price" article was the
+        # headline "best price" at Rs 50,000 -- Rs 19,000 under the cheapest
+        # actual shop.
+        "thenepalicomment.com",
+        "gadgetbytenepal.com",
+        "techsansar.com",
+        "techpana.com",
+        "ictsamachar.com",
+        "nepalitelecom.com",
+        "techlekh.com",
+    }
+)
+
+# Social commerce. Real sellers, and the plan is explicit that they are kept
+# out of the retail price table: posts go stale, prices hide in comments, and
+# "price inbox" is common. They answer "where can I get this", not "what
+# should it cost".
+_SOCIAL_HOSTS = frozenset(
+    {"facebook.com", "fb.com", "instagram.com", "tiktok.com", "m.facebook.com"}
+)
+
+
+def _matches(host: str, domains: frozenset[str]) -> bool:
+    return any(host == domain or host.endswith("." + domain) for domain in domains)
+
+
+def _is_not_a_seller(host: str) -> bool:
+    return _matches(host, _NOT_A_SELLER_HOSTS)
 
 
 def _deduplicate(listings: Sequence[Listing]) -> list[Listing]:

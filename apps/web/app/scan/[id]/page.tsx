@@ -57,6 +57,18 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
           <PriceTable rows={scan.rows} />
         </div>
 
+        {scan.socialRows.length > 0 && (
+          // Acknowledged rather than hidden: these are real sellers, and
+          // "where can I get this" is half the question. They stay out of
+          // the comparison because a post's price may be stale or "inbox".
+          <p className="mt-3 text-sm text-ink-faint">
+            {scan.socialRows.length === 1
+              ? "1 post on Facebook, Instagram or TikTok mentions this."
+              : `${scan.socialRows.length} posts on Facebook, Instagram or TikTok mention this.`}{" "}
+            Social prices go stale and are often &ldquo;inbox&rdquo;, so they are not compared.
+          </p>
+        )}
+
         {scan.undisclosedCount > 0 && (
           <p className="mt-3 text-sm text-ink-faint">
             {scan.undisclosedCount} more sellers listed this without a price. They are not

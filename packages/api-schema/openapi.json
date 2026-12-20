@@ -323,6 +323,13 @@
             "title": "Shippingincomplete",
             "type": "boolean"
           },
+          "socialRows": {
+            "items": {
+              "$ref": "#/components/schemas/RowResponse"
+            },
+            "title": "Socialrows",
+            "type": "array"
+          },
           "status": {
             "$ref": "#/components/schemas/ScanStatus"
           },
@@ -363,6 +370,7 @@
           "rows",
           "usedRows",
           "variantRows",
+          "socialRows",
           "undisclosedCount",
           "summary",
           "usedSummary",

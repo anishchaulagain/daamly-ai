@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from statistics import median
 
 from bhau.match.match import Match, MatchOutcome
-from bhau.search.listing import Condition, Listing
+from bhau.search.listing import Channel, Condition, Listing
 
 from .drivers import DriverEvidence, detect_drivers
 
@@ -125,6 +125,15 @@ class PriceTable:
 
     rows: list[PricedRow] = field(default_factory=list)
     """New and unknown-condition offers, cheapest landed cost first."""
+
+    social_rows: list[PricedRow] = field(default_factory=list)
+    """Facebook, Instagram and TikTok posts for the product.
+
+    Never ranked against the retail rows and never counted in the summary.
+    Social prices go stale, hide in comments, or are "price inbox"; the plan
+    gives them their own panel because blending them in makes the headline
+    price a claim nobody can check.
+    """
 
     used_rows: list[PricedRow] = field(default_factory=list)
     """Used and refurbished offers, kept apart so neither distorts the other."""
@@ -268,10 +277,14 @@ def build_price_table(outcome: MatchOutcome) -> PriceTable:
     used: list[PricedRow] = []
     undisclosed: list[PricedRow] = []
 
+    social: list[PricedRow] = []
+
     for match in outcome.comparable:
         row = _to_row(match)
 
-        if not match.listing.price_disclosed:
+        if match.listing.channel is Channel.SOCIAL:
+            social.append(row)
+        elif not match.listing.price_disclosed:
             undisclosed.append(row)
         elif match.listing.condition in (Condition.USED, Condition.REFURBISHED):
             used.append(row)
@@ -287,6 +300,7 @@ def build_price_table(outcome: MatchOutcome) -> PriceTable:
 
     table = PriceTable(
         rows=rows,
+        social_rows=social,
         used_rows=used_rows,
         undisclosed_rows=undisclosed,
         summary=_summarise([row for row in rows if not row.is_outlier]),
