@@ -85,6 +85,13 @@ class SessionResponse(Camel):
         return _utc(moment)
 
 
+class MeResponse(Camel):
+    """Who is signed in, for the account menu."""
+
+    email: str
+    display_name: str | None = None
+
+
 class AllowanceResponse(Camel):
     spent: int
     limit: int

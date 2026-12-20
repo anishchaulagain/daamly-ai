@@ -18,10 +18,11 @@ from bhau.api.progress import Job, stream
 from bhau.api.schemas import (
     AllowanceResponse,
     JobResponse,
+    MeResponse,
     ScanResponse,
     ScanSummaryResponse,
 )
-from bhau.core.models import Scan, Stage, StageResult
+from bhau.core.models import Scan, Stage, StageResult, User
 from bhau.core.quota import QuotaExceededError, QuotaLedger
 from bhau.extract.query import ProductQuery
 from bhau.ingest.stage import UnsupportedUploadError
@@ -193,6 +194,20 @@ def get_scan(session: DbDep, scan_id: UUID) -> ScanResponse:
         else None,
         failure_reason=scan.failure_reason,
     )
+
+
+@router.get("/me", response_model=MeResponse)
+def me(session: DbDep, user_id: UserDep) -> MeResponse:
+    """The signed-in account, for the account menu.
+
+    Only what the menu shows. The password hash never leaves the database,
+    and neither does anything the interface has no use for.
+    """
+    user = session.execute(select(User).where(User.id == user_id)).scalar_one_or_none()
+    if user is None:
+        # A live session for a deleted account: treat it as signed out.
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to continue")
+    return MeResponse(email=user.email, display_name=user.display_name)
 
 
 @router.get("/me/allowance", response_model=AllowanceResponse)

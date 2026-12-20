@@ -135,6 +135,31 @@
         "title": "MatchVerdict",
         "type": "string"
       },
+      "MeResponse": {
+        "description": "Who is signed in, for the account menu.",
+        "properties": {
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Displayname"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "MeResponse",
+        "type": "object"
+      },
       "PriceDriver": {
         "description": "A stated fact about an offer that moves its price.",
         "enum": [
@@ -801,6 +826,56 @@
         "summary": "Health",
         "tags": [
           "meta"
+        ]
+      }
+    },
+    "/me": {
+      "get": {
+        "description": "The signed-in account, for the account menu.\n\nOnly what the menu shows. The password hash never leaves the database,\nand neither does anything the interface has no use for.",
+        "operationId": "me_me_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Me",
+        "tags": [
+          "scans"
         ]
       }
     },

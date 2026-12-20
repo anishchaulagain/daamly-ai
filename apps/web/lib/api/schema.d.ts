@@ -91,6 +91,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Me
+         * @description The signed-in account, for the account menu.
+         *
+         *     Only what the menu shows. The password hash never leaves the database,
+         *     and neither does anything the interface has no use for.
+         */
+        get: operations["me_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/allowance": {
         parameters: {
             query?: never;
@@ -266,6 +289,16 @@ export interface components {
          * @enum {string}
          */
         MatchVerdict: "exact" | "likely" | "variant" | "rejected";
+        /**
+         * MeResponse
+         * @description Who is signed in, for the account menu.
+         */
+        MeResponse: {
+            /** Displayname */
+            displayName?: string | null;
+            /** Email */
+            email: string;
+        };
         /**
          * PriceDriver
          * @description A stated fact about an offer that moves its price.
@@ -555,6 +588,37 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
+                };
+            };
+        };
+    };
+    me_me_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
