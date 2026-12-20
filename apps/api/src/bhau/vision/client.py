@@ -78,14 +78,6 @@ class VisionAuthError(VisionError):
     """
 
 
-class VisionRequestError(VisionError):
-    """The request itself was rejected as malformed.
-
-    Also not retried: another model will reject an identical request
-    identically, so failing over only burns the daily allowance.
-    """
-
-
 class ProductIdentity(BaseModel):
     """What the vision model could tell us about the product."""
 
@@ -225,10 +217,14 @@ class VisionClient:
             raise _ModelRefusedError(f"HTTP {response.status_code}")
 
         if response.status_code >= 400:
-            raise VisionRequestError(
-                f"OpenRouter rejected the request (HTTP {response.status_code}): "
-                f"{response.text[:200]}"
-            )
+            # Failed over rather than raised. This used to stop the scan, on
+            # the reasoning that another model would reject an identical
+            # request identically. Live traffic disproved that twice: a free
+            # model id that had stopped existing, and a music model that
+            # refused because it wanted to output audio. Both were one
+            # model's problem, and the next model answered. A request every
+            # model rejects still ends the scan -- once the list runs out.
+            raise _ModelRefusedError(f"HTTP {response.status_code}: {response.text[:200]}")
 
         try:
             content = response.json()["choices"][0]["message"]["content"]

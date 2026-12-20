@@ -54,8 +54,15 @@ class ModelInfo:
         includes embedding and reranking models that accept image input but
         return vectors and scores. Sending them a product identification prompt
         fails at runtime, so capability is judged on output, not input.
+
+        Text *only*, not text among others. Seen live: Google's Lyria music
+        models accept images, output text and audio, and are priced at zero
+        -- so "outputs text" admitted a song generator as the first-choice
+        vision model, and it refused the request because it insists on
+        producing audio. A model that also outputs audio or images is a
+        generator, not something that answers a question about a photo.
         """
-        return "text" in self.output_modalities
+        return self.output_modalities == frozenset({"text"})
 
     @property
     def can_identify_products(self) -> bool:
