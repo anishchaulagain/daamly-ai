@@ -192,3 +192,20 @@ class TestUnlinkableResults:
             )
 
         assert len(client(handler).search("dell vostro")) == 2
+
+
+class TestEngineSelection:
+    def test_no_engines_are_named_by_default(self) -> None:
+        """The instance's configuration decides. A hardcoded list collapsed
+        to Bing alone once Google, Brave and DuckDuckGo blocked the
+        instance -- 10 results, one Nepali -- while the instance's own
+        defaults returned 35, fifteen Nepali."""
+        seen: dict[str, Any] = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen["params"] = dict(request.url.params)
+            return httpx.Response(200, json=payload(result()))
+
+        client(handler).search("laptop")
+
+        assert "engines" not in seen["params"]

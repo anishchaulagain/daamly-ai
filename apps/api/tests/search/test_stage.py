@@ -303,3 +303,57 @@ def test_each_store_is_fetched_at_the_tier_it_declares(tier: FetchTier) -> None:
     stage(metasearch=meta, fetcher=fetcher, adapters=[adapter]).run(QUERY)
 
     assert fetcher.tiers == [tier]
+
+
+QUERY = ProductQuery(brand="Dell", model="Vostro 15 3520", confidence={"brand": 0.9, "model": 0.9})
+
+
+class TestWhatCountsAsASeller:
+    """Seen live: for a laptop query, a YouTube unboxing and a Facebook post
+    were the only two "matches", and both sat in the retail price table."""
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://www.youtube.com/watch?v=abc",
+            "https://en.wikipedia.org/wiki/Dell",
+            "https://finance.yahoo.com/quote/DELL",
+            "https://www.reddit.com/r/laptops/1",
+            # A news site's indicative price set the headline on a live run,
+            # Rs 19,000 under the cheapest real shop.
+            "https://gadgets.thenepalicomment.com/dell-vostro-15-3520",
+            "https://www.gadgetbytenepal.com/dell-vostro-3520-price",
+        ],
+    )
+    def test_a_site_that_sells_nothing_is_dropped(self, url: str) -> None:
+        meta = FakeMetasearch([result(url), result("https://neostore.com.np/product/1")])
+
+        outcome = stage(metasearch=meta).run(QUERY)
+
+        assert [found.url for found in outcome.listings] == ["https://neostore.com.np/product/1"]
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://www.facebook.com/shop/posts/1",
+            "https://m.facebook.com/shop/posts/1",
+            "https://www.instagram.com/p/abc",
+            "https://www.tiktok.com/@shop/video/1",
+        ],
+    )
+    def test_social_posts_are_kept_but_labelled_social(self, url: str) -> None:
+        """Real sellers -- they answer "where can I get this" -- but the plan
+        keeps them out of the retail price table."""
+        from bhau.search.listing import Channel
+
+        outcome = stage(metasearch=FakeMetasearch([result(url)])).run(QUERY)
+
+        assert [found.channel for found in outcome.listings] == [Channel.SOCIAL]
+
+    def test_a_shop_is_still_retail(self) -> None:
+        from bhau.search.listing import Channel
+
+        meta = FakeMetasearch([result("https://hukut.com/dell-vostro-3520")])
+        outcome = stage(metasearch=meta).run(QUERY)
+
+        assert [found.channel for found in outcome.listings] == [Channel.RETAIL]

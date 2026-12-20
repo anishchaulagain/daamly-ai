@@ -338,6 +338,8 @@ export interface components {
             rows: components["schemas"]["RowResponse"][];
             /** Shippingincomplete */
             shippingIncomplete: boolean;
+            /** Socialrows */
+            socialRows: components["schemas"]["RowResponse"][];
             status: components["schemas"]["ScanStatus"];
             summary: components["schemas"]["SummaryResponse"];
             /** Undisclosedcount */

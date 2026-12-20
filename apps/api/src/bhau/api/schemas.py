@@ -233,6 +233,9 @@ class ScanResponse(Camel):
     rows: list[RowResponse]
     used_rows: list[RowResponse]
     variant_rows: list[RowResponse]
+    social_rows: list[RowResponse]
+    """Facebook, Instagram and TikTok posts. Kept out of the comparison."""
+
     undisclosed_count: int
     summary: SummaryResponse
     used_summary: SummaryResponse
@@ -268,6 +271,7 @@ class ScanResponse(Camel):
             rows=[RowResponse.of(row) for row in table.rows],
             used_rows=[RowResponse.of(row) for row in table.used_rows],
             variant_rows=[RowResponse.of(row) for row in table.variant_rows],
+            social_rows=[RowResponse.of(row) for row in table.social_rows],
             undisclosed_count=len(table.undisclosed_rows),
             summary=SummaryResponse.of(table.summary),
             used_summary=SummaryResponse.of(table.used_summary),

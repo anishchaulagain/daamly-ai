@@ -273,3 +273,24 @@ class TestDrivers:
             "official_warranty",
             "vat_bill",
         }
+
+
+class TestSocialListings:
+    def test_social_posts_never_set_the_price(self) -> None:
+        """A Facebook post at Rs 40,000 is a claim nobody can check: it may be
+        a year old, or the real price may be "inbox". The plan gives social
+        sellers their own panel for exactly this reason."""
+        from bhau.search.listing import Channel
+
+        table = build_price_table(
+            outcome(
+                match(118_000),
+                match(126_000),
+                match(40_000, url="https://facebook.com/p/1", channel=Channel.SOCIAL),
+            )
+        )
+
+        assert table.best is not None
+        assert table.best.landed_npr == 118_000
+        assert table.summary.count == 2
+        assert [row.landed_npr for row in table.social_rows] == [40_000]
