@@ -55,3 +55,75 @@ jobs:
       - name: Test
         if: ${{ !cancelled() }}
         run: uv run pytest -ra --durations=10
+
+  web:
+    name: Web (types, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        if: ${{ !cancelled() }}
+        run: npm run typecheck --workspace=@bhau/web
+
+      # A build catches what the type checker does not: a server component
+      # importing a client-only module, a route handler with the wrong
+      # export, a page that throws while prerendering.
+      - name: Build
+        if: ${{ !cancelled() }}
+        run: npm run build --workspace=@bhau/web
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:8000
+
+  schema:
+    name: API schema in step with the web client
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    # The dashboard's types are generated from the API's OpenAPI document,
+    # and both are committed. Nothing else notices if someone changes a
+    # response model and forgets `npm run schema`: the web build passes
+    # against the stale types and the field is undefined at runtime. This
+    # regenerates both and fails if either differs from what is committed.
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install Python dependencies
+        run: uv sync --locked
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Regenerate the schema and client types
+        run: npm run schema
+
+      - name: Fail if anything changed
+        run: |
+          if ! git diff --exit-code -- packages/api-schema apps/web/lib/api/schema.d.ts; then
+            echo "::error::The API schema or the generated client is stale. Run 'npm run schema' and commit the result."
+            exit 1
+          fi
