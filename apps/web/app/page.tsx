@@ -46,7 +46,7 @@ export default async function Dashboard() {
       <section className="mt-16">
         <div className="flex items-baseline justify-between gap-4 border-b border-rule pb-3">
           <h2 className="text-lg font-semibold">Earlier scans</h2>
-          {earlier.length > 0 && (
+          {spreadAcross(scans) > 0 && (
             <p className="text-sm text-ink-faint">
               <span className="figures">{npr(spreadAcross(scans))}</span> between best and worst,
               across {scans.length} scans
@@ -77,6 +77,8 @@ export default async function Dashboard() {
 }
 
 function LatestFinding({ scan }: { scan: Scan }) {
+  const found = scan.rows.length > 0;
+
   return (
     <section className="mt-8">
       <div className="rounded-sm bg-verdigris px-6 py-8 text-paper sm:px-10 sm:py-10">
@@ -85,13 +87,24 @@ function LatestFinding({ scan }: { scan: Scan }) {
           <p className="text-sm text-paper/55">{ago(scan.observedAt)}</p>
         </div>
 
-        <div className="mt-8">
-          <SpreadBar summary={scan.summary} quotedNpr={scan.quotedNpr} />
-        </div>
+        {found ? (
+          <>
+            <div className="mt-8">
+              <SpreadBar summary={scan.summary} quotedNpr={scan.quotedNpr} />
+            </div>
 
-        {scan.verdict.isGrounded && (
-          <p className="max-w-[64ch] border-t border-rule-dark pt-6 text-paper/85">
-            {scan.verdict.recommendation}
+            {scan.verdict.isGrounded && (
+              <p className="max-w-[64ch] border-t border-rule-dark pt-6 text-paper/85">
+                {scan.verdict.recommendation}
+              </p>
+            )}
+          </>
+        ) : (
+          // A scan that found nothing is not a finding, and an empty spread
+          // band above a failure message reads as a comparison that happens
+          // to be blank rather than as a scan that did not finish.
+          <p className="mt-6 max-w-[56ch] text-paper/85">
+            {scan.failureReason ?? "This scan found no listings to compare."}
           </p>
         )}
 
@@ -99,7 +112,7 @@ function LatestFinding({ scan }: { scan: Scan }) {
           href={`/scan/${scan.id}`}
           className="mt-6 inline-block border-b border-brass pb-0.5 text-sm text-brass-bright"
         >
-          See all {scan.rows.length} listings
+          {found ? `See all ${scan.rows.length} listings` : "See what happened"}
         </Link>
       </div>
     </section>

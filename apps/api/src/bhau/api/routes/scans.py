@@ -228,7 +228,7 @@ def _decoded[T](row: StageResult | None, decode: Callable[[dict[str, Any]], T]) 
 def _product_name(query: ProductQuery | None) -> str:
     if query is None:
         return "Unidentified product"
-    return " ".join(part for part in (query.brand, query.model) if part) or "Unidentified product"
+    return query.display_name or "Unidentified product"
 
 
 def _rebuild(session: Session, scan: Scan) -> tuple[ProductQuery | None, PriceTable, Verdict]:

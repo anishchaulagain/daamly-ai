@@ -158,3 +158,45 @@ Contact: 9841234567"""
         tokens = harvest_tokens(self.QUOTATION)
 
         assert not any("301234567" in m for m in tokens.model_numbers)
+
+
+class TestSpecificationLabels:
+    """Found live: a listing reading "RAM: 16GB Storage: 512GB" offered
+    "RAM 512" to a pattern looking for letters followed by digits.
+
+    A false model number is worse than none. Stage 3 prefers an OCR model
+    number over the vision model's answer -- OCR reads what is printed rather
+    than inferring it -- so a spec label does not merely add noise, it
+    *replaces* a correct identification. In the observed case "Dell Vostro 15
+    3520" became "RAM-512GB" and the scan was abandoned as too uncertain to
+    search on.
+    """
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Brand: Dell Model: Vostro15 3520 RAM: 16GB Storage: 512GB",
+            "16GB RAM 512GB SSD",
+            "Memory: 8GB DDR4 3200",
+            "Battery: 4500 mAh",
+            "Display: 1920 x 1080 FHD",
+            "Total: 126919",
+        ],
+    )
+    def test_a_specification_label_is_not_a_model_number(self, text: str) -> None:
+        assert harvest_tokens(text).model_numbers == []
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("HP 15s-fq5111TU laptop", "FQ5111TU"),
+            ("Model VOS-3520-I5", "VOS-3520-I5"),
+            ("ASUS TUF FX507ZC4 gaming", "FX507ZC4"),
+            ("Sony WH-1000XM5 headphones", "WH-1000XM5"),
+        ],
+    )
+    def test_real_part_numbers_still_survive(self, text: str, expected: str) -> None:
+        """The stop-list has to stay narrow. Rejecting genuine SKUs would
+        cost the strongest matching signal the pipeline can read off a
+        label."""
+        assert expected in harvest_tokens(text).model_numbers
