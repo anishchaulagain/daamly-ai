@@ -69,6 +69,10 @@ class VisionStage(Protocol):
     def identify(self, image: bytes, mime_type: str = ...) -> ProductIdentity: ...
 
 
+class TextReaderStage(Protocol):
+    def identify(self, text: str) -> ProductIdentity: ...
+
+
 class SearchStageLike(Protocol):
     def run(self, query: ProductQuery) -> SearchOutcome: ...
 
@@ -138,10 +142,12 @@ class ScanPipeline:
         search: SearchStageLike,
         ocr_engine: OcrEngine | None = None,
         verdict: VerdictStage | None = None,
+        reader: TextReaderStage | None = None,
         daily_limit: int = FREE_TIER_DAILY_REQUESTS,
     ) -> None:
         self._factory = factory
         self._vision = vision
+        self._reader = reader
         self._search = search
         self._ocr_engine = ocr_engine
         self._verdict = verdict
@@ -337,9 +343,14 @@ class ScanPipeline:
             return cached
 
         if ingested.image is None:
-            # A text-layer PDF has no picture to look at. Not a failure: the
-            # quotation's own text is usually a better description than a
-            # vision model would produce from a rendered page.
+            # A text-layer PDF has no picture to look at, and its own text is
+            # a better description than a vision model could infer from a
+            # rendered page -- so the text is read instead. This spends the
+            # request vision would have, so the scan still costs what the
+            # quota reserved.
+            if self._reader is not None and ingested.text.strip():
+                return self._read_text(session, scan, ingested.text, record)
+
             empty = ProductIdentity()
             self._write(session, scan, Stage.VISION, StageStatus.SKIPPED, None)
             record(Stage.VISION, StageStatus.SKIPPED, "PDF text layer, no image to identify")
@@ -358,7 +369,40 @@ class ScanPipeline:
         record(
             Stage.VISION,
             StageStatus.SUCCEEDED,
-            f"Identified {identity.brand or 'a product'} {identity.model_guess or ''}".strip(),
+            f"Identified {_identity_name(identity) or 'a product'}",
+        )
+        return identity
+
+    def _read_text(
+        self,
+        session: Session,
+        scan: Scan,
+        text: str,
+        record: Callable[[Stage, StageStatus, str], None],
+    ) -> ProductIdentity:
+        """Identify the product from a quotation's text.
+
+        Stored under the vision stage, because to everything downstream it is
+        the identification step: a retry reuses it, and a failure here stops
+        the scan for the same reason a vision failure does.
+        """
+        assert self._reader is not None
+
+        try:
+            identity = self._reader.identify(text)
+        except VisionError as exc:
+            self._write(session, scan, Stage.VISION, StageStatus.FAILED, None, error=str(exc))
+            record(Stage.VISION, StageStatus.FAILED, "Could not read the product from the text")
+            raise ScanFailedError(f"Reading the quotation failed: {exc}") from exc
+
+        self._write(
+            session, scan, Stage.VISION, StageStatus.SUCCEEDED, serde.identity_to_payload(identity)
+        )
+        named = _identity_name(identity)
+        record(
+            Stage.VISION,
+            StageStatus.SUCCEEDED,
+            f"Read {named} from the text" if named else "Read the text, found no product name",
         )
         return identity
 
@@ -675,6 +719,15 @@ def _decode[T](row: StageResult | None, decode: Callable[[dict[str, Any]], T]) -
         return decode(row.payload)
     except (serde.PayloadError, ValueError, TypeError, KeyError):
         return None
+
+
+def _identity_name(identity: ProductIdentity) -> str:
+    """Brand and model for a progress line, without saying the brand twice.
+
+    Vision models put the brand inside model_guess about half the time, and
+    the progress list read "Identified Dell Dell Vostro 15 3520".
+    """
+    return ProductQuery(brand=identity.brand, model=identity.model_guess).display_name
 
 
 def _mime_type(ingested: IngestResult) -> str:
