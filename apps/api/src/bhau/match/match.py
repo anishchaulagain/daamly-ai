@@ -32,6 +32,7 @@ from rapidfuzz import fuzz
 from rapidfuzz.distance import Levenshtein
 
 from bhau.extract.query import ProductQuery
+from bhau.ocr.tokens import processor_family
 from bhau.search.listing import Condition, Listing
 
 logger = logging.getLogger(__name__)
@@ -338,6 +339,11 @@ def _variant_conflict(query: ProductQuery, listing: Listing) -> tuple[str, str] 
     configuration is unknown, not different, and treating silence as a
     mismatch would discard most of the market.
     """
+    if query.variant.cpu:
+        offered = processor_family(listing.title)
+        if offered and offered.lower() != query.variant.cpu.lower():
+            return query.variant.cpu, offered
+
     stated = _capacities(listing.title)
     if not stated:
         return None

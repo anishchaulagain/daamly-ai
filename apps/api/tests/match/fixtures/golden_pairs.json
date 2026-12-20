@@ -645,5 +645,53 @@
     },
     "expect": "different",
     "why": "Accessory."
+  },
+  {
+    "id": "vostro-i5-for-i5-quotation",
+    "query": {
+      "brand": "Dell",
+      "model": "Vostro 15 3520",
+      "category": "laptop",
+      "cpu": "i5"
+    },
+    "listing": {
+      "title": "Dell Vostro 3520 Core i5 1235U 16GB 512GB SSD",
+      "store": "neostore.com.np",
+      "price_npr": 118900
+    },
+    "expect": "same",
+    "why": "Same processor family, a generation's wording apart."
+  },
+  {
+    "id": "vostro-i3-for-i5-quotation",
+    "query": {
+      "brand": "Dell",
+      "model": "Vostro 15 3520",
+      "category": "laptop",
+      "cpu": "i5"
+    },
+    "listing": {
+      "title": "Dell Vostro 15 3520 i3-1215U 8GB 256GB SSD",
+      "store": "pcwnepal.com.np",
+      "price_npr": 46999
+    },
+    "expect": "variant",
+    "why": "Found live: the cheapest 'match' for an i5 quotation, making the spread read 97%."
+  },
+  {
+    "id": "vostro-i7-for-i5-quotation",
+    "query": {
+      "brand": "Dell",
+      "model": "Vostro 15 3520",
+      "category": "laptop",
+      "cpu": "i5"
+    },
+    "listing": {
+      "title": "Dell Vostro 3520 Intel Core i7-1255U 16GB 512GB",
+      "store": "itti.com.np",
+      "price_npr": 92500
+    },
+    "expect": "variant",
+    "why": "Same capacities, different processor, tens of thousands of rupees apart."
   }
 ]

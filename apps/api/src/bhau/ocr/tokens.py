@@ -39,6 +39,52 @@ _MODEL_NUMBER = re.compile(
 # before model numbers are looked for.
 _DIMENSIONS = re.compile("\\d+(?:\\.\\d+)?\\s*[x\\u00d7]\\s*\\d+(?:\\.\\d+)?", re.IGNORECASE)
 
+# Processor families, the part of a laptop's configuration that capacities do
+# not capture. An i3 and an i7 build of one model share a name, often share
+# RAM and storage, and sit tens of thousands of rupees apart -- seen live,
+# where the cheapest "match" for an i5 quotation was an i3 machine and the
+# reported spread was 97%.
+#
+# Families, not exact chips. "i5-1235U" and "i5-1335U" are a generation
+# apart and priced close together; an i5 and an i7 are not.
+_PROCESSORS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bcore\s+ultra\s*([579])\b", re.IGNORECASE), "Ultra {0}"),
+    (re.compile(r"\b(?:core\s*)?i([3579])(?:[\s-]*\d{4,5}[a-z]{0,2})?\b", re.IGNORECASE), "i{0}"),
+    (re.compile(r"\bryzen\s*([3579])\b", re.IGNORECASE), "Ryzen {0}"),
+    # Not followed by an SSD word: "512GB M2 NVMe" is a drive slot, and
+    # reading it as an Apple chip would hand a Dell an M2 processor.
+    (
+        re.compile(
+            r"\b(?:apple\s+)?(m[1-5])(?:\s+(pro|max|ultra))?\b(?!\s*(?:ssd|nvme|sata|slot|2280))",
+            re.IGNORECASE,
+        ),
+        "{0}",
+    ),
+    (re.compile(r"\b(celeron|pentium)\b", re.IGNORECASE), "{0}"),
+)
+
+
+def processor_family(text: str) -> str | None:
+    """The processor family a piece of text states, or ``None``.
+
+    ``None`` both when nothing is stated and when *several* different
+    families are -- "available in i5 and i7" names no one configuration, and
+    picking either would be a guess presented as a fact.
+    """
+    found: set[str] = set()
+
+    for pattern, template in _PROCESSORS:
+        for match in pattern.finditer(text or ""):
+            parts = [part for part in match.groups() if part]
+            name = template.format(*[p.upper() if len(p) <= 2 else p.title() for p in parts])
+            if template == "{0}" and len(parts) > 1:
+                # Apple: "M2 Pro" is a different chip from "M2".
+                name = f"{parts[0].upper()} {parts[1].title()}"
+            found.add(name)
+
+    return found.pop() if len(found) == 1 else None
+
+
 # Labels that precede a number which is emphatically not a product.
 #
 # A PAN or mobile number has exactly the same letters-then-digits shape as a
@@ -153,6 +199,8 @@ class HarvestedTokens:
     """Memory size, set only when the text labels it as such."""
     storage: str | None = None
     """Storage size, set only when the text labels it as such."""
+    cpu: str | None = None
+    """Processor family -- "i5", "Ryzen 7", "M2 Pro" -- when exactly one is stated."""
 
 
 def _normalise_digits(text: str) -> str:
@@ -266,4 +314,5 @@ def harvest_tokens(text: str) -> HarvestedTokens:
         prices_npr=_unique(prices),
         ram=_normalise_capacity(*ram_match.groups()[:2]) if ram_match else None,
         storage=_normalise_capacity(*storage_match.groups()[:2]) if storage_match else None,
+        cpu=processor_family(normalised),
     )

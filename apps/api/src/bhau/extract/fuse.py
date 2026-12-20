@@ -187,6 +187,7 @@ def fuse(
             # see how much RAM a machine has, but it is printed on the sticker.
             ram=tokens.ram,
             storage=tokens.storage,
+            cpu=tokens.cpu,
             color=identity.color,
         ),
         identifiers=identifiers,
