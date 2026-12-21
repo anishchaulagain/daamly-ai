@@ -202,7 +202,7 @@ class TestIdentification:
         page = next(r for r in seen if r.url.path != "/robots.txt")
 
         assert page.headers["user-agent"] == USER_AGENT
-        assert "bhau" in USER_AGENT.lower()
+        assert "daamly" in USER_AGENT.lower()
 
 
 class TestTierEscalation:

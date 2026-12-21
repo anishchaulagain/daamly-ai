@@ -160,7 +160,7 @@ def create_app(
     config = settings or get_settings()
 
     app = FastAPI(
-        title="Bhau",
+        title="Daamly",
         description="What it is, where to buy it, and what it should actually cost in Nepal.",
         version="0.1.0",
         lifespan=lifespan,

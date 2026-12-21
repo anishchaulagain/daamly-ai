@@ -12,7 +12,7 @@ that render their prices in the browser -- those need tier 3.
 
 **On honesty.** The impersonation is at the transport layer only. The TLS
 profile makes our handshake compatible with what the edge expects; it is not a
-claim to be a person in a browser. Every request still carries the BhauBot
+claim to be a person in a browser. Every request still carries the DaamlyBot
 User-Agent, so an operator can see exactly who is calling and rate-limit or
 contact us specifically. We do not use this tier to get past a robots.txt
 refusal -- the fetcher never escalates past one.
