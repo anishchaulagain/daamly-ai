@@ -1,6 +1,6 @@
 <div align="center">
 
-# भाउ · Bhau
+# दाम · Daamly
 
 ### Product Discovery & Price Intelligence for Nepal
 
@@ -15,7 +15,7 @@
 
 ---
 
-> **भाउ कति?** — *"Bhau kati?"* — "What's the rate?"
+> **दाम कति?** — *"Daam kati?"* — "What's the price?"
 > The first question in every Nepali market transaction. That's the whole product.
 
 ---
@@ -40,9 +40,9 @@ Price spreads for an *identical* SKU routinely hit **20–40%**, driven by:
 - inside-valley vs outside-valley delivery
 - and plain variant confusion — 128GB vs 256GB listed under near-identical titles
 
-## What Bhau does
+## What Daamly does
 
-Upload an **image, PDF, or screenshot**. Bhau identifies the product, finds every place it's sold in Nepal, normalizes the prices, and explains — in plain language — why they differ and which deal is genuinely best.
+Upload an **image, PDF, or screenshot**. Daamly identifies the product, finds every place it's sold in Nepal, normalizes the prices, and explains — in plain language — why they differ and which deal is genuinely best.
 
 ```
 ┌─────────────┐
@@ -65,7 +65,7 @@ Upload an **image, PDF, or screenshot**. Bhau identifies the product, finds ever
 
 ## What makes it different
 
-[`paisabachau.com`](https://paisabachau.com) already does basic Nepali price comparison. Three things separate Bhau:
+[`paisabachau.com`](https://paisabachau.com) already does basic Nepali price comparison. Three things separate Daamly:
 
 1. **Image/PDF input.** You photograph the thing — you don't type its name. Most people don't know the exact model string.
 2. **Match confidence as a first-class output.** We show *why* two listings are the same product, and refuse to blend variants. A comparison table that silently prices a 128GB against a 256GB is worse than no table at all.
@@ -170,11 +170,11 @@ Open-source-model-first and zero-marginal-cost by design.
 ### Architecture
 
 ```
-bhau/
+daamly/
 ├─ apps/
 │  ├─ web/                    Next.js 15 · App Router · TS · Tailwind
 │  └─ api/                    FastAPI (Python 3.12)
-│     ├─ app/
+│     ├─ src/bhau/
 │     │  ├─ ingest/           upload, PDF→images, perceptual hashing
 │     │  ├─ vision/           OpenRouter client + runtime model registry
 │     │  ├─ ocr/              PaddleOCR + barcode decode
@@ -246,7 +246,7 @@ cd apps/web && npm test             # frontend
 
 ## Scraping conduct
 
-Public pages only · `robots.txt` respected per path · rate-limited per domain · identifying user-agent (`BhauBot`) · no authentication-walled content · **always links out to the seller**. The goal is to send traffic to Nepali retailers, not to replace them.
+Public pages only · `robots.txt` respected per path · rate-limited per domain · identifying user-agent (`DaamlyBot`) · no authentication-walled content · **always links out to the seller**. The goal is to send traffic to Nepali retailers, not to replace them.
 
 **Content Signals are honoured.** Nepali retailers behind Cloudflare publish machine-readable permissions alongside their crawl rules:
 
