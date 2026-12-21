@@ -9,9 +9,9 @@ export default function SignInPage() {
       <div className="flex w-full max-w-sm flex-col gap-6">
         <div className="flex items-center gap-2 self-center font-medium">
           <span className="flex size-6 items-center justify-center rounded-md bg-primary pb-0.5 text-sm font-semibold text-primary-foreground">
-            भ
+            द
           </span>
-          Bhau
+          Daamly
         </div>
         <LoginForm />
       </div>

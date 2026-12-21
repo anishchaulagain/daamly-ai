@@ -74,7 +74,7 @@ async function request<T>(
     // arrived.
     return {
       ok: false,
-      error: { kind: "offline", message: "Could not reach Bhau. Check your connection." },
+      error: { kind: "offline", message: "Could not reach Daamly. Check your connection." },
     };
   }
 
