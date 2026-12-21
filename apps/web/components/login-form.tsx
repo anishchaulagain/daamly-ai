@@ -52,7 +52,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
     <div className={cn("flex flex-col gap-6", className)} {...props}>
       <Card>
         <CardHeader className="text-center">
-          <CardTitle className="text-xl">Welcome to Bhau</CardTitle>
+          <CardTitle className="text-xl">Welcome to Daamly</CardTitle>
           <CardDescription>Find out what a product should cost in Nepal.</CardDescription>
         </CardHeader>
         <CardContent>

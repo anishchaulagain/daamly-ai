@@ -7,7 +7,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Bhau", template: "%s · Bhau" },
+  title: { default: "Daamly", template: "%s · Daamly" },
   description: "What it is, where to buy it, and what it should actually cost in Nepal.",
 };
 

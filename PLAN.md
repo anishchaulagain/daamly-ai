@@ -231,6 +231,11 @@ Social listings are structurally messier than retail, and pretending otherwise w
 
 **Phase 6 — Intelligence & durability.** LLM verdict panel with Nepal-specific drivers, scheduled re-scrapes, price history charts, adapter health monitoring, admin view.
 
+**Phase 7 — Model providers, evals, observability.** *(Decided 2026-12-21; reverses the free-tier-only decision in §1 and the registry row in §10.)*
+- **Providers.** Replace the OpenRouter free-model registry and its failover chain with one `LLMProvider` interface behind the vision, text-reader and verdict clients. Three adapters: **Anthropic** (official `anthropic` SDK, Messages API, image blocks, structured output via `output_config.format`), **OpenAI** (official SDK), and an **OpenAI-compatible gateway** (base URL + key: OpenRouter, LiteLLM, Vercel AI Gateway and similar). Provider, model and key are set in the environment, with an optional per-user key later. Delete `vision/catalog.py`, `vision/registry.py` and the preferred-model lists.
+- **Evals.** These only run when a provider key is set, because they cost money. They run against labelled fixtures: identification (brand/model/variant exact match from photos and quotations), extraction field accuracy, and verdict grounding (every citation exists, no price missing from the table, no field names in the prose). A CLI reports a score and the cost of the run, and baselines are kept in the repo so a provider or prompt change can be compared. They are not part of CI by default.
+- **Observability.** Every model call records the provider, model, latency, input/output tokens, estimated cost, outcome and scan id: in a `model_calls` table, as structured logs, and as OpenTelemetry spans per pipeline stage (traces can be exported to any OTLP backend). The dashboard gets a usage view showing calls, tokens, cost and latency per stage.
+
 ---
 
 ## 9. Verification

@@ -126,7 +126,7 @@ export default function NewScan() {
             <CardTitle>Scan a product</CardTitle>
             <CardDescription>
               A photo of the product, a screenshot of a listing, or a shop&rsquo;s quotation as a PDF. You
-              don&rsquo;t need to know the model name — that&rsquo;s the part Bhau works out.
+              don&rsquo;t need to know the model name — that&rsquo;s the part Daamly works out.
             </CardDescription>
           </CardHeader>
           <CardContent>

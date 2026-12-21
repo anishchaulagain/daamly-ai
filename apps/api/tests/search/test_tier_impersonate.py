@@ -59,7 +59,7 @@ def test_we_still_say_who_we_are() -> None:
 
     The TLS profile makes the handshake compatible with what the site's edge
     expects; it is not a claim to be a human in a browser. The User-Agent still
-    identifies BhauBot, so an operator can see exactly who is calling and
+    identifies DaamlyBot, so an operator can see exactly who is calling and
     rate-limit or contact us specifically.
     """
     session = FakeSession()

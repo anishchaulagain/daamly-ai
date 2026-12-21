@@ -51,7 +51,7 @@ export default async function Overview() {
         {header}
         <div className="p-4 lg:p-6">
           <Alert variant="destructive">
-            <AlertTitle>Bhau isn&rsquo;t answering</AlertTitle>
+            <AlertTitle>Daamly isn&rsquo;t answering</AlertTitle>
             <AlertDescription>{scans.error.message}</AlertDescription>
           </Alert>
         </div>
@@ -70,7 +70,7 @@ export default async function Overview() {
             </EmptyMedia>
             <EmptyTitle>No scans yet</EmptyTitle>
             <EmptyDescription>
-              Upload a photo, a screenshot of a listing, or a shop&rsquo;s PDF quotation. Bhau works out
+              Upload a photo, a screenshot of a listing, or a shop&rsquo;s PDF quotation. Daamly works out
               what it is, finds it on Nepali sites, and shows what it should cost.
             </EmptyDescription>
           </EmptyHeader>

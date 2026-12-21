@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 # us specifically; they can only block broadly. Saying who we are is both more
 # honest and more practical.
 USER_AGENT = (
-    "BhauBot/0.1 (+https://github.com/anishchaulagain/"
+    "DaamlyBot/0.1 (+https://github.com/anishchaulagain/"
     "product-discovery-and-price-intelligence-system) price-comparison for Nepal"
 )
 
