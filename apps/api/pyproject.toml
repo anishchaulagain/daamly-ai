@@ -44,6 +44,10 @@ dependencies = [
     # rather than at the first registration -- the better of the two, and
     # still not something to discover in production.
     "email-validator>=2.2",
+    # Schema migrations (bhau/migrations). Run on start unless
+    # BHAU_MIGRATE_ON_START is off, and by `npm run db:migrate`.
+    "alembic>=1.20.1",
+    # Observability (bhau/observe): spans exported over OTLP when configured.
     "opentelemetry-api>=1.46.1",
     "opentelemetry-sdk>=1.46.1",
     "opentelemetry-exporter-otlp-proto-http>=1.46.1",

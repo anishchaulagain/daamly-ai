@@ -14,7 +14,9 @@ import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from sqlalchemy import Engine, create_engine
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import Engine, create_engine, inspect
 from sqlalchemy.orm import Session, sessionmaker
 
 from .models import Base
@@ -49,14 +51,49 @@ def create_session_factory(engine: Engine) -> sessionmaker[Session]:
 
 
 def create_all(engine: Engine) -> None:
-    """Create every table.
+    """Create every table straight from the models.
 
-    For tests and local bring-up only. Schema changes against a real database
-    want migrations, which arrive with the Postgres container -- there is no
-    deployed schema to migrate yet, and an Alembic tree that has never been
-    run against a database is scaffolding rather than a migration history.
+    For the in-memory test databases, where running every migration on every
+    test would cost time and prove nothing new: a test asserts separately
+    that the migrations build exactly this schema. Real databases use
+    :func:`migrate`.
     """
     Base.metadata.create_all(engine)
+
+
+# The first revision: the schema as create_all built it before migrations.
+BASELINE_REVISION = "0001"
+
+# Any table the baseline created. Its presence without Alembic's own table
+# means a database made by create_all, from before migrations.
+_BASELINE_TABLE = "users"
+
+
+def migration_config() -> Config:
+    config = Config()
+    config.set_main_option("script_location", "bhau:migrations")
+    return config
+
+
+def migrate(engine: Engine) -> None:
+    """Bring the database to the latest revision.
+
+    A database created by ``create_all`` before migrations existed already
+    has the baseline schema but no record of it, so it is stamped at the
+    baseline rather than migrated: creating its tables again would fail.
+    Later revisions then apply to it like any other.
+    """
+    config = migration_config()
+
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        tables = set(inspect(connection).get_table_names())
+
+        if "alembic_version" not in tables and _BASELINE_TABLE in tables:
+            logger.info("database predates migrations; recording it at the baseline")
+            command.stamp(config, BASELINE_REVISION)
+
+        command.upgrade(config, "head")
 
 
 @contextmanager
