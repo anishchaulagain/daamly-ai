@@ -34,7 +34,7 @@ def main() -> int:
 
     # An in-memory database and no key: this builds the document, it does not
     # serve anything, and it must not need a container to run.
-    app = create_app(Settings(database_url="sqlite://", openrouter_api_key=""))
+    app = create_app(Settings(database_url="sqlite://"))
 
     document = json.dumps(app.openapi(), indent=2, sort_keys=True) + "\n"
 

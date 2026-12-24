@@ -5,10 +5,9 @@ the tables.
 
 **Every stage's output is stored separately.** A scan is not one row that
 either worked or did not; it is a row per stage, each retryable on its own.
-The free OpenRouter tier allows 50 requests a day, so a failure in matching
-that re-ran the vision call from stage 1 would spend a request to redo work
-that already succeeded. At 50 a day that is not an inefficiency, it is the
-difference between a working product and one that stops by mid-afternoon.
+Model requests cost money and count against a daily limit, so a failure in
+matching that re-ran the vision call from stage 1 would pay again for work
+that already succeeded.
 
 **Every user-owned table carries ``user_id`` directly**, even where it could
 be reached by joining through its parent. The duplication buys a structural
@@ -187,7 +186,7 @@ class Upload(Base, Owned):
     twice. The perceptual hash finds the same photograph re-encoded, resized
     or re-shot, which is what actually happens when somebody scans a product
     they already scanned. Either hit lets a scan be answered from cache
-    without spending an OpenRouter request.
+    without spending a model request.
     """
 
     __tablename__ = "uploads"
