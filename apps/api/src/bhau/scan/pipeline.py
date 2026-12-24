@@ -36,6 +36,8 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 from uuid import UUID
 
+from opentelemetry import trace
+from opentelemetry.trace import Status, StatusCode
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -47,6 +49,7 @@ from bhau.extract.fuse import fuse
 from bhau.extract.query import ProductQuery
 from bhau.ingest.stage import IngestResult, ingest
 from bhau.match.match import MatchOutcome, match_all
+from bhau.observe.context import scan_context
 from bhau.ocr.barcode import Barcode, decode_barcodes
 from bhau.ocr.text import OcrEngine, OcrResult, extract_text
 from bhau.ocr.tokens import harvest_tokens
@@ -59,6 +62,7 @@ from bhau.vision.client import ProductIdentity, VisionError
 from . import serde
 
 logger = logging.getLogger(__name__)
+tracer = trace.get_tracer("bhau.scan")
 
 # The stages that spend a model request. Everything else runs locally and
 # costs nothing, which is what makes a resume so much cheaper than a scan.
@@ -297,13 +301,42 @@ class ScanPipeline:
         events: list[StageEvent],
         record: Callable[[Stage, StageStatus, str], None],
     ) -> ScanReport:
-        identity = self._vision_stage(session, scan, ingested, record)
-        ocr, barcodes = self._ocr_stage(session, scan, ingested, record)
+        """Run every stage, attributed to this scan.
 
-        query = self._extract_stage(session, scan, identity, ocr, barcodes, record)
-        listings = self._search_stage(session, scan, query, record)
+        Everything inside -- model calls, log lines, spans -- is tagged with
+        the scan and its user, so its cost and its story can be read back.
+        """
+        with (
+            scan_context(scan.user_id, scan.id),
+            tracer.start_as_current_span("scan") as span,
+        ):
+            span.set_attribute("bhau.scan.id", str(scan.id))
+            try:
+                return self._stages(session, scan, ingested, events, record)
+            except ScanFailedError as failure:
+                span.set_status(Status(StatusCode.ERROR, str(failure)))
+                raise
 
-        outcome = match_all(query, listings)
+    def _stages(
+        self,
+        session: Session,
+        scan: Scan,
+        ingested: IngestResult,
+        events: list[StageEvent],
+        record: Callable[[Stage, StageStatus, str], None],
+    ) -> ScanReport:
+        with tracer.start_as_current_span("scan.vision"):
+            identity = self._vision_stage(session, scan, ingested, record)
+        with tracer.start_as_current_span("scan.ocr"):
+            ocr, barcodes = self._ocr_stage(session, scan, ingested, record)
+
+        with tracer.start_as_current_span("scan.extract"):
+            query = self._extract_stage(session, scan, identity, ocr, barcodes, record)
+        with tracer.start_as_current_span("scan.search"):
+            listings = self._search_stage(session, scan, query, record)
+
+        with tracer.start_as_current_span("scan.match"):
+            outcome = match_all(query, listings)
         self._write(session, scan, Stage.MATCH, StageStatus.SUCCEEDED, None)
         record(
             Stage.MATCH,
@@ -313,7 +346,8 @@ class ScanPipeline:
         )
 
         table = build_price_table(outcome)
-        verdict = self._verdict_stage(session, scan, query, table, record)
+        with tracer.start_as_current_span("scan.reason"):
+            verdict = self._verdict_stage(session, scan, query, table, record)
 
         scan.status = ScanStatus.COMPLETE
         scan.completed_at = datetime.now(UTC)

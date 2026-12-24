@@ -96,6 +96,19 @@ services:
       retries: 10
     restart: unless-stopped
 
+  jaeger:
+    # Local traces, only when asked for:
+    #   docker compose -f infra/docker-compose.yml --profile observability up -d
+    # then set OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 for the API
+    # and open http://localhost:16686. Jaeger 2 accepts OTLP with no config.
+    # Pin a version once one has been tested here.
+    image: jaegertracing/jaeger:latest
+    profiles: [observability]
+    ports:
+      - "127.0.0.1:16686:16686"  # UI
+      - "127.0.0.1:4318:4318"    # OTLP over HTTP
+    restart: unless-stopped
+
 volumes:
   postgres-data:
   minio-data:

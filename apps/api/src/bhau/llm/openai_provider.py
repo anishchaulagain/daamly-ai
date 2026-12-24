@@ -159,8 +159,12 @@ def _usage(usage: Any) -> TokenUsage:
     if usage is None:
         return TokenUsage()
     details = getattr(usage, "prompt_tokens_details", None)
+    cached = (getattr(details, "cached_tokens", None) or 0) if details else 0
+    # OpenAI counts cached tokens inside prompt_tokens; Anthropic reports
+    # them separately. Normalised to Anthropic's shape so one price formula
+    # fits both: input_tokens is what was billed at the full input rate.
     return TokenUsage(
-        input_tokens=usage.prompt_tokens or 0,
+        input_tokens=max((usage.prompt_tokens or 0) - cached, 0),
         output_tokens=usage.completion_tokens or 0,
-        cache_read_tokens=(getattr(details, "cached_tokens", None) or 0) if details else 0,
+        cache_read_tokens=cached,
     )

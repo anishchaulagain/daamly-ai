@@ -53,6 +53,14 @@ class Settings(BaseSettings):
 
     llm_timeout_seconds: float = 60.0
 
+    model_prices: dict[str, tuple[float, float]] = {}
+    """Dollars per million (input, output) tokens for models without a built-in
+    price -- every OpenAI and gateway model. JSON, e.g.
+    ``{"gpt-5": [1.25, 10]}``. A model with no price records no cost."""
+
+    log_format: Literal["text", "json"] = "text"
+    """``json`` writes one object per line, for a log pipeline."""
+
     searxng_url: str = "http://localhost:8080"
 
     daily_request_limit: int = DEFAULT_DAILY_REQUESTS

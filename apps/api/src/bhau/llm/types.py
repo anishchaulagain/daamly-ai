@@ -58,6 +58,12 @@ class LLMRequest:
 
 @dataclass(frozen=True, slots=True)
 class TokenUsage:
+    """Tokens one request used.
+
+    ``input_tokens`` excludes cached tokens, which are counted separately
+    because they are billed at a different rate.
+    """
+
     input_tokens: int = 0
     output_tokens: int = 0
     cache_read_tokens: int = 0

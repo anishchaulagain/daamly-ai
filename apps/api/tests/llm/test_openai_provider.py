@@ -165,7 +165,8 @@ class TestTheAnswer:
         assert result.text == '{"brand": "Dell"}'
         assert result.provider == "gateway"
         assert result.model == "gpt-test"
-        assert result.usage.input_tokens == 900
+        # 900 prompt tokens, 128 of them cached: 772 at the full input rate.
+        assert result.usage.input_tokens == 772
         assert result.usage.output_tokens == 40
         assert result.usage.cache_read_tokens == 128
 
