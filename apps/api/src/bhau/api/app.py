@@ -23,7 +23,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session, sessionmaker
 
-from bhau.core.db import create_all, create_db_engine, create_session_factory
+from bhau.core.db import create_db_engine, create_session_factory, migrate
 from bhau.core.ratelimit import MemoryRateLimiter, RateLimiter
 from bhau.core.settings import Settings, get_settings
 from bhau.extract.reader import TextReader
@@ -117,10 +117,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.engine = engine
         app.state.sessions = create_session_factory(engine)
 
-        # Until there is a Postgres container and a migration history, the
-        # schema is created on boot. A no-op against a database that already
-        # has it, and the line that goes when Alembic arrives.
-        create_all(engine)
+        if settings.migrate_on_start:
+            migrate(engine)
 
     if not hasattr(app.state, "jobs"):
         app.state.jobs = JobRegistry()

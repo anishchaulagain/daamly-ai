@@ -22,6 +22,28 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
+    # The migration tests also run against Postgres, the database production
+    # uses; the rest of the suite runs on in-memory SQLite.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        # A throwaway database that lives for one job and listens only to
+        # it, so no password: one written here would be a credential in
+        # the repository, however disposable.
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: bhau_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d bhau_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      BHAU_TEST_POSTGRES_URL: postgresql+psycopg://postgres@localhost:5432/bhau_test
+
     steps:
       - uses: actions/checkout@v5
 

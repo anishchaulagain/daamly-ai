@@ -32,7 +32,7 @@ services:
     healthcheck:
       # Depending on the port being open is not enough: Postgres accepts
       # connections for a few seconds before it will answer queries, and the
-      # API's create_all() runs the moment it can connect.
+      # API runs its migrations the moment it can connect.
       test: ["CMD-SHELL", "pg_isready -U bhau -d bhau"]
       interval: 5s
       timeout: 3s
