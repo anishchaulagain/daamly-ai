@@ -61,3 +61,25 @@ export function ago(iso: string, now: Date = new Date()): string {
 
   return then.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
+
+/**
+ * Model spend in US dollars. Below a dollar the cents alone would round a
+ * whole day of scans to "$0.00", so small amounts keep four places.
+ */
+export function usd(amount: number): string {
+  if (amount === 0) return "$0";
+  return amount < 1 ? `$${amount.toFixed(4)}` : `$${amount.toFixed(2)}`;
+}
+
+const COMPACT = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+
+/** Token counts, which run to millions: 1.2M rather than 1,234,567. */
+export function compact(value: number): string {
+  return COMPACT.format(value);
+}
+
+/** A duration: milliseconds under a second, seconds above. */
+export function duration(ms: number): string {
+  if (ms === 0) return "—";
+  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+}

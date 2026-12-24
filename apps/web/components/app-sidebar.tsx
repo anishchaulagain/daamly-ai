@@ -1,6 +1,6 @@
 "use client";
 
-import { LayoutDashboardIcon, PlusIcon } from "lucide-react";
+import { GaugeIcon, LayoutDashboardIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type * as React from "react";
@@ -81,6 +81,14 @@ export function AppSidebar({
                   <Link href="/">
                     <LayoutDashboardIcon />
                     <span>Overview</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild tooltip="Usage" isActive={path === "/usage"}>
+                  <Link href="/usage">
+                    <GaugeIcon />
+                    <span>Usage</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>

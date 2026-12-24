@@ -28,6 +28,9 @@ export type Allowance = Schemas["AllowanceResponse"];
 export type Session = Schemas["SessionResponse"];
 export type Job = Schemas["JobResponse"];
 export type Me = Schemas["MeResponse"];
+export type Usage = Schemas["UsageResponse"];
+export type UsageGroup = Schemas["UsageGroupResponse"];
+export type UsageFailure = Schemas["UsageFailureResponse"];
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -156,6 +159,11 @@ export function getMe(token: string): Promise<Result<Me>> {
 
 export function getAllowance(token: string): Promise<Result<Allowance>> {
   return request<Allowance>("/me/allowance", { token });
+}
+
+/** What the signed-in user's model calls cost over the last `days` days. */
+export function getUsage(token: string, days: number): Promise<Result<Usage>> {
+  return request<Usage>(`/me/usage?days=${days}`, { token });
 }
 
 export function startScan(token: string, file: File): Promise<Result<Job>> {
