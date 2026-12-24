@@ -1317,7 +1317,7 @@
     },
     "/scans/jobs/{job_id}/events": {
       "get": {
-        "description": "Stage-by-stage progress, as server-sent events.\n\nSSE rather than a websocket: this is one-way, and a websocket would add a\nprotocol for the sake of a feature nothing here needs.",
+        "description": "Stage-by-stage progress, as server-sent events.\n\nSSE rather than a websocket: this is one-way, and a websocket would add a\nprotocol for the sake of a feature nothing here needs.\n\nA client that lost its connection sends the id of the last event it saw\nas ``Last-Event-ID`` and gets only what came after.",
         "operationId": "scan_events_scans_jobs__job_id__events_get",
         "parameters": [
           {
@@ -1328,6 +1328,22 @@
               "format": "uuid",
               "title": "Job Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "last-event-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
             }
           },
           {

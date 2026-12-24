@@ -14,12 +14,12 @@ from pathlib import Path
 
 import pytest
 from bhau.api.app import create_app
-from bhau.api.progress import JobRegistry
 from bhau.core.models import ScanStatus
 from bhau.core.scoping import owned_session, unscoped_session
 from bhau.core.settings import Settings
 from bhau.core.storage import LocalBlobStore
 from bhau.extract.query import ProductQuery
+from bhau.jobs.board import MemoryJobBoard
 from bhau.reason.verdict import Verdict
 from bhau.scan.pipeline import ScanReport, StageEvent
 from fastapi import FastAPI
@@ -107,7 +107,7 @@ def app(
         settings,
         sessions=factory,
         pipeline=pipeline,  # type: ignore[arg-type]
-        jobs=JobRegistry(),
+        jobs=MemoryJobBoard(),
         store=store,
     )
 

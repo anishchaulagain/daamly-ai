@@ -3,18 +3,17 @@
 from __future__ import annotations
 
 import logging
-import threading
 from collections.abc import Callable
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, File, Header, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from bhau.api.deps import DbDep, SettingsDep, UserDep
-from bhau.api.progress import Job, JobRegistry, stream
+from bhau.api.progress import stream
 from bhau.api.schemas import (
     AllowanceResponse,
     JobResponse,
@@ -24,16 +23,16 @@ from bhau.api.schemas import (
     UsageResponse,
 )
 from bhau.core.models import Scan, ScanStatus, Stage, StageResult, Upload, User
-from bhau.core.quota import QuotaExceededError, QuotaLedger
+from bhau.core.quota import QuotaLedger
 from bhau.core.storage import BlobNotFoundError, BlobStore, StorageError
 from bhau.extract.query import ProductQuery
-from bhau.ingest.stage import UnsupportedUploadError
+from bhau.jobs.board import BoardUnavailableError, JobBoard
+from bhau.jobs.runner import ScanJob, ScanRunner
 from bhau.match.match import MatchOutcome, match_all
 from bhau.observe.usage import summarise
 from bhau.reason.stats import PriceTable, build_price_table
 from bhau.reason.verdict import Verdict
 from bhau.scan import serde
-from bhau.scan.pipeline import ScanPipeline, ScanReport
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +40,7 @@ router = APIRouter(tags=["scans"])
 
 # How many scans one account may have in flight at once.
 #
-# A scan holds a thread for most of a minute. Without a ceiling, a page that
+# A scan holds a thread or a worker slot for most of a minute. Without a ceiling, a page that
 # retries on error can start a dozen and leave the service unable to answer
 # anything else -- and every one of them spends from the daily allowance.
 MAX_CONCURRENT_SCANS = 3
@@ -74,10 +73,10 @@ def start_scan(
             f"A photo straight from a phone is usually well under that.",
         )
 
-    registry = request.app.state.jobs
-    _refuse_if_busy(registry, user_id)
+    board: JobBoard = request.app.state.jobs
+    _refuse_if_busy(board, user_id)
 
-    # Checked before starting the thread so the refusal is a clean answer to
+    # Checked before starting the scan so the refusal is a clean answer to
     # this request rather than an event on a stream nobody is watching yet.
     allowance = QuotaLedger(session, limit=config.daily_request_limit).allowance(user_id)
     if not allowance.can_afford():
@@ -87,11 +86,7 @@ def start_scan(
             f"The allowance resets at {allowance.resets_at:%H:%M} UTC.",
         )
 
-    job = registry.create(user_id)
-    pipeline: ScanPipeline = request.app.state.pipeline
-
-    filename = file.filename
-    return _start(job, lambda: pipeline.run(user_id, data, filename, on_progress=job.publish))
+    return _start(request, board, user_id, data, filename=file.filename)
 
 
 @router.post(
@@ -120,25 +115,59 @@ def retry_scan(request: Request, user_id: UserDep, session: DbDep, scan_id: UUID
             "The original file was not kept for this scan. Upload it again to rescan.",
         )
 
-    registry = request.app.state.jobs
-    _refuse_if_busy(registry, user_id)
+    board: JobBoard = request.app.state.jobs
+    _refuse_if_busy(board, user_id)
 
-    job = registry.create(user_id)
-    pipeline: ScanPipeline = request.app.state.pipeline
-    return _start(job, lambda: pipeline.resume(user_id, scan_id, data, on_progress=job.publish))
+    return _start(request, board, user_id, data, retry_of=scan_id)
 
 
-def _refuse_if_busy(registry: JobRegistry, user_id: UUID) -> None:
-    if registry.running_for(user_id) >= MAX_CONCURRENT_SCANS:
+_UNAVAILABLE = "Scans cannot be started right now. Try again in a minute."
+
+
+def _refuse_if_busy(board: JobBoard, user_id: UUID) -> None:
+    try:
+        running = board.running_for(user_id)
+    except BoardUnavailableError as exc:
+        logger.error("job board unavailable: %s", exc)
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _UNAVAILABLE) from exc
+
+    if running >= MAX_CONCURRENT_SCANS:
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             "You already have scans running. Wait for one to finish.",
         )
 
 
-def _start(job: Job, work: Callable[[], ScanReport]) -> JobResponse:
-    threading.Thread(target=_run, args=(job, work), name=f"scan-{job.id}", daemon=True).start()
-    return JobResponse(job_id=job.id, events_url=f"/scans/jobs/{job.id}/events")
+def _start(
+    request: Request,
+    board: JobBoard,
+    user_id: UUID,
+    data: bytes,
+    *,
+    filename: str | None = None,
+    retry_of: UUID | None = None,
+) -> JobResponse:
+    """Open a job and hand the scan to the runner: a thread here, or the
+    worker."""
+    runner: ScanRunner = request.app.state.runner
+
+    try:
+        job_id = board.create(user_id)
+    except BoardUnavailableError as exc:
+        logger.error("job board unavailable: %s", exc)
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _UNAVAILABLE) from exc
+
+    job = ScanJob(job_id=job_id, user_id=user_id, filename=filename, retry_of=retry_of)
+    try:
+        runner.submit(job, data)
+    except Exception as exc:
+        # Storage or the queue is down. Closing the job keeps it from
+        # holding one of the user's scan slots until it ages out.
+        logger.exception("could not start scan job %s", job_id)
+        board.finish(job_id, error="The scan could not be started")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _UNAVAILABLE) from exc
+
+    return JobResponse(job_id=job_id, events_url=f"/scans/jobs/{job_id}/events")
 
 
 def _upload_of(session: Session, scan: Scan) -> Upload | None:
@@ -172,35 +201,33 @@ def _original_kept(request: Request, session: Session, scan: Scan) -> bool:
         return False
 
 
-def _run(job: Job, work: Callable[[], ScanReport]) -> None:
-    """Run one scan on its own thread, reporting as it goes."""
-    try:
-        report = work()
-        job.finish(report=report)
-    except QuotaExceededError as exhausted:
-        job.finish(error=str(exhausted))
-    except UnsupportedUploadError:
-        job.finish(error="That file is not a readable image or PDF")
-    except Exception as failure:
-        # The thread has nowhere to raise to. Losing the reason would leave
-        # the browser watching a stream that simply stops.
-        logger.exception("scan job %s failed", job.id)
-        job.finish(error=f"The scan failed: {failure}")
-
-
 @router.get("/scans/jobs/{job_id}/events")
-def scan_events(request: Request, job_id: UUID, user_id: UserDep) -> StreamingResponse:
+def scan_events(
+    request: Request,
+    job_id: UUID,
+    user_id: UserDep,
+    last_event_id: Annotated[str | None, Header()] = None,
+) -> StreamingResponse:
     """Stage-by-stage progress, as server-sent events.
 
     SSE rather than a websocket: this is one-way, and a websocket would add a
     protocol for the sake of a feature nothing here needs.
+
+    A client that lost its connection sends the id of the last event it saw
+    as ``Last-Event-ID`` and gets only what came after.
     """
-    job = request.app.state.jobs.get(job_id, user_id)
-    if job is None:
+    board: JobBoard = request.app.state.jobs
+    try:
+        owned = board.owns(job_id, user_id)
+    except BoardUnavailableError as exc:
+        logger.error("job board unavailable: %s", exc)
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _UNAVAILABLE) from exc
+
+    if not owned:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such scan in progress")
 
     return StreamingResponse(
-        stream(job),
+        stream(board, job_id, after=last_event_id or None),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
