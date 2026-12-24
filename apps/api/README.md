@@ -14,6 +14,8 @@ src/bhau/
 ├─ search/        Stage 4 — SearXNG client, retail and social adapters
 ├─ match/         Stage 5 — identifier, lexical, semantic and rerank signals
 ├─ reason/        Stage 6 — LLM price-difference explainer
+├─ observe/       Model-call recording, tracing, scan-tagged logs, usage summaries
+├─ evals/         Eval harness and `npm run eval` CLI (cases live in ../../evals/)
 └─ core/          Cross-cutting: config, db, auth, quota, rate limiting
 ```
 

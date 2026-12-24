@@ -259,7 +259,9 @@ Live runs gave 19 scans: 10 completed and 9 failed. Every failure came from the 
   - **extract**: field-level accuracy of the fused `ProductQuery` on the same inputs.
   - **verdict**: about 15 price tables saved from real scans, checked by deterministic rules: every citation exists, every price mentioned is in the table, and no field names appear in the prose. An LLM-judged helpfulness score comes later, and only if the rules stop catching regressions.
 
-  Every run records its score, cost and latency to `evals/results/<provider>-<model>-<date>.json`, and `--compare` diffs two runs. Eval calls go through 7b's `model_calls`, tagged `eval`. Not in CI; a manual `workflow_dispatch` job can run them with a key from repository secrets.
+  Every run records its score, cost and latency to `evals/results/<provider>-<model>-<date>.json`, and `--compare` diffs two runs. Not in CI; a manual `workflow_dispatch` job can run them with a key from repository secrets.
+
+  *As built (2026-12-24):* the harness is `bhau/evals/`, with cases and results in `apps/api/evals/`. The identify and extract suites share one model call per input. Eval calls are traced and logged through 7b's recorder, but they are not written to `model_calls`: that table is per user and evals belong to none, so their cost goes into the results file instead. Verdict cases are exported from completed scans with `npm run eval -- export-verdicts`.
 
   **Needs the user.** Original uploads are not kept (storage was never wired up), so the identify suite needs about 30 real photos and quotations. Claude drafts the labels and the user corrects them.
 
