@@ -1,0 +1,80 @@
+name: Evals
+
+# Manual only. Every run calls a paid model, so it never runs on a push or a
+# pull request. Start it from the Actions tab and choose the suite and model.
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Which suite to run
+        type: choice
+        options: [all, identify, extract, verdict]
+        default: all
+      provider:
+        description: anthropic, openai or gateway
+        type: choice
+        options: [anthropic, openai, gateway]
+        default: anthropic
+      vision_model:
+        description: Model for photos (blank for the provider default)
+        type: string
+        default: ""
+      text_model:
+        description: Model for text (blank for the provider default)
+        type: string
+        default: ""
+      limit:
+        description: At most this many cases per suite (blank for all)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  UV_FROZEN: "1"
+
+jobs:
+  evals:
+    name: Run evals
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      # --no-ocr: loading PaddleOCR on a runner costs minutes and measures the
+      # OCR engine, not the model. Run the extract suite locally for OCR.
+      # --yes: there is no terminal to confirm on; choosing to start the
+      # workflow is the confirmation.
+      - name: Run
+        env:
+          BHAU_LLM_PROVIDER: ${{ inputs.provider }}
+          BHAU_LLM_API_KEY: ${{ secrets.BHAU_LLM_API_KEY }}
+          BHAU_LLM_BASE_URL: ${{ secrets.BHAU_LLM_BASE_URL }}
+          BHAU_VISION_MODEL: ${{ inputs.vision_model }}
+          BHAU_TEXT_MODEL: ${{ inputs.text_model }}
+          SUITE: ${{ inputs.suite }}
+          LIMIT: ${{ inputs.limit }}
+        run: |
+          uv run python -m bhau.evals run "$SUITE" --yes --no-ocr ${LIMIT:+--limit "$LIMIT"}
+
+      - name: Keep the result
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: apps/api/evals/results/*.json
+          if-no-files-found: ignore

@@ -225,6 +225,10 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318   # then restart the AP
 # traces: http://localhost:16686, service "daamly-api"
 ```
 
+### Checking model quality
+
+`npm run eval` runs saved photos, quotations and price tables through the configured models. It scores identification, the extracted query and the price explanation, and saves each run so two runs can be compared before you switch model or prompt. It shows an estimated cost and asks before it spends anything. See [apps/api/evals/README.md](apps/api/evals/README.md).
+
 ---
 
 ## Roadmap
