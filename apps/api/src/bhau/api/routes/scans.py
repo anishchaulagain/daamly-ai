@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from bhau.api.deps import DbDep, SettingsDep, UserDep
-from bhau.api.progress import Job, stream
+from bhau.api.progress import Job, JobRegistry, stream
 from bhau.api.schemas import (
     AllowanceResponse,
     JobResponse,
@@ -23,8 +23,9 @@ from bhau.api.schemas import (
     ScanSummaryResponse,
     UsageResponse,
 )
-from bhau.core.models import Scan, Stage, StageResult, User
+from bhau.core.models import Scan, ScanStatus, Stage, StageResult, Upload, User
 from bhau.core.quota import QuotaExceededError, QuotaLedger
+from bhau.core.storage import BlobNotFoundError, BlobStore, StorageError
 from bhau.extract.query import ProductQuery
 from bhau.ingest.stage import UnsupportedUploadError
 from bhau.match.match import MatchOutcome, match_all
@@ -32,7 +33,7 @@ from bhau.observe.usage import summarise
 from bhau.reason.stats import PriceTable, build_price_table
 from bhau.reason.verdict import Verdict
 from bhau.scan import serde
-from bhau.scan.pipeline import ScanPipeline
+from bhau.scan.pipeline import ScanPipeline, ScanReport
 
 logger = logging.getLogger(__name__)
 
@@ -74,11 +75,7 @@ def start_scan(
         )
 
     registry = request.app.state.jobs
-    if registry.running_for(user_id) >= MAX_CONCURRENT_SCANS:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            "You already have scans running. Wait for one to finish.",
-        )
+    _refuse_if_busy(registry, user_id)
 
     # Checked before starting the thread so the refusal is a clean answer to
     # this request rather than an event on a stream nobody is watching yet.
@@ -93,22 +90,92 @@ def start_scan(
     job = registry.create(user_id)
     pipeline: ScanPipeline = request.app.state.pipeline
 
-    threading.Thread(
-        target=_run,
-        args=(pipeline, job, user_id, data, file.filename),
-        name=f"scan-{job.id}",
-        daemon=True,
-    ).start()
+    filename = file.filename
+    return _start(job, lambda: pipeline.run(user_id, data, filename, on_progress=job.publish))
 
+
+@router.post(
+    "/scans/{scan_id}/retry", response_model=JobResponse, status_code=status.HTTP_202_ACCEPTED
+)
+def retry_scan(request: Request, user_id: UserDep, session: DbDep, scan_id: UUID) -> JobResponse:
+    """Try a scan that stopped early again, from its kept original.
+
+    Every stage that finished is reused, so a retry costs only the model
+    requests still outstanding -- none at all when the search was what
+    failed.
+    """
+    scan = session.execute(select(Scan).where(Scan.id == scan_id)).scalar_one_or_none()
+    if scan is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such scan")
+
+    if scan.status != ScanStatus.FAILED:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Only a scan that stopped early can be tried again"
+        )
+
+    data = _original(request, session, scan)
+    if data is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "The original file was not kept for this scan. Upload it again to rescan.",
+        )
+
+    registry = request.app.state.jobs
+    _refuse_if_busy(registry, user_id)
+
+    job = registry.create(user_id)
+    pipeline: ScanPipeline = request.app.state.pipeline
+    return _start(job, lambda: pipeline.resume(user_id, scan_id, data, on_progress=job.publish))
+
+
+def _refuse_if_busy(registry: JobRegistry, user_id: UUID) -> None:
+    if registry.running_for(user_id) >= MAX_CONCURRENT_SCANS:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "You already have scans running. Wait for one to finish.",
+        )
+
+
+def _start(job: Job, work: Callable[[], ScanReport]) -> JobResponse:
+    threading.Thread(target=_run, args=(job, work), name=f"scan-{job.id}", daemon=True).start()
     return JobResponse(job_id=job.id, events_url=f"/scans/jobs/{job.id}/events")
 
 
-def _run(
-    pipeline: ScanPipeline, job: Job, user_id: UUID, data: bytes, filename: str | None
-) -> None:
+def _upload_of(session: Session, scan: Scan) -> Upload | None:
+    return session.execute(select(Upload).where(Upload.id == scan.upload_id)).scalar_one_or_none()
+
+
+def _original(request: Request, session: Session, scan: Scan) -> bytes | None:
+    """The scan's original upload, if it was kept and can be read."""
+    store: BlobStore | None = getattr(request.app.state, "store", None)
+    upload = _upload_of(session, scan)
+    if store is None or upload is None:
+        return None
+    try:
+        return store.get(upload.storage_key)
+    except BlobNotFoundError:
+        return None
+    except StorageError as exc:
+        logger.warning("could not read the original of scan %s: %s", scan.id, exc)
+        return None
+
+
+def _original_kept(request: Request, session: Session, scan: Scan) -> bool:
+    store: BlobStore | None = getattr(request.app.state, "store", None)
+    upload = _upload_of(session, scan)
+    if store is None or upload is None:
+        return False
+    try:
+        return store.exists(upload.storage_key)
+    except StorageError as exc:
+        logger.warning("could not check the original of scan %s: %s", scan.id, exc)
+        return False
+
+
+def _run(job: Job, work: Callable[[], ScanReport]) -> None:
     """Run one scan on its own thread, reporting as it goes."""
     try:
-        report = pipeline.run(user_id, data, filename, on_progress=job.publish)
+        report = work()
         job.finish(report=report)
     except QuotaExceededError as exhausted:
         job.finish(error=str(exhausted))
@@ -166,7 +233,7 @@ def list_scans(session: DbDep, limit: int = 20) -> list[ScanSummaryResponse]:
 
 
 @router.get("/scans/{scan_id}", response_model=ScanResponse)
-def get_scan(session: DbDep, scan_id: UUID) -> ScanResponse:
+def get_scan(request: Request, session: DbDep, scan_id: UUID) -> ScanResponse:
     """One scan, rebuilt from what its stages stored.
 
     The comparison is recomputed from the stored query and listings rather
@@ -195,6 +262,7 @@ def get_scan(session: DbDep, scan_id: UUID) -> ScanResponse:
         if scan.was_cached
         else None,
         failure_reason=scan.failure_reason,
+        can_retry=scan.status == ScanStatus.FAILED and _original_kept(request, session, scan),
     )
 
 

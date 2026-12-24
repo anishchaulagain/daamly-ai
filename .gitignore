@@ -48,6 +48,8 @@ playwright-report/
 test-results/
 
 # ---- Local infra state ----
+# Original uploads kept by BHAU_STORAGE_BACKEND=local.
+.data/
 .docker-data/
 postgres-data/
 minio-data/

@@ -39,6 +39,7 @@ from bhau.core.quota import (
     QuotaLedger,
 )
 from bhau.core.scoping import owned_session
+from bhau.core.storage import LocalBlobStore, upload_key
 from bhau.extract.query import ProductQuery
 from bhau.ingest.stage import UnsupportedUploadError
 from bhau.reason.verdict import Verdict
@@ -77,6 +78,8 @@ def store_scan(
     *,
     product: str = "Dell Vostro 15 3520",
     prices: tuple[int, ...] = (118_000, 126_919, 131_500),
+    status: ScanStatus = ScanStatus.COMPLETE,
+    storage_key: str = "k",
 ) -> uuid.UUID:
     """A completed scan with the stage payloads a real one would leave."""
     brand, _, model = product.partition(" ")
@@ -96,12 +99,12 @@ def store_scan(
             sha256=uuid.uuid4().hex * 2,
             mime_type="image/jpeg",
             byte_size=100,
-            storage_key="k",
+            storage_key=storage_key,
         )
         session.add(stored)
         session.flush()
 
-        scan = Scan(upload_id=stored.id, status=ScanStatus.COMPLETE)
+        scan = Scan(upload_id=stored.id, status=status)
         session.add(scan)
         session.flush()
 
@@ -437,3 +440,84 @@ class TestUsage:
 
     def test_usage_needs_a_signed_in_user(self, client: TestClient) -> None:
         assert client.get("/me/usage").status_code == 401
+
+
+class TestRetry:
+    """A scan that stopped early is tried again from its kept original."""
+
+    def _failed(
+        self,
+        factory: sessionmaker[Session],
+        store: LocalBlobStore,
+        user_id: uuid.UUID,
+        *,
+        kept: bool = True,
+    ) -> uuid.UUID:
+        key = upload_key(user_id, uuid.uuid4().hex)
+        if kept:
+            store.put(key, jpeg(), "image/jpeg")
+        return store_scan(factory, user_id, status=ScanStatus.FAILED, storage_key=key)
+
+    def test_a_failed_scan_with_its_original_can_be_retried(
+        self,
+        signed_in: TestClient,
+        factory: sessionmaker[Session],
+        store: LocalBlobStore,
+        user_id: uuid.UUID,
+        pipeline: FakePipeline,
+    ) -> None:
+        scan_id = self._failed(factory, store, user_id)
+        assert signed_in.get(f"/scans/{scan_id}").json()["canRetry"] is True
+
+        response = signed_in.post(f"/scans/{scan_id}/retry")
+        assert response.status_code == 202
+        body = signed_in.get(response.json()["eventsUrl"]).text
+
+        assert "event: done" in body
+        assert pipeline.resumed == [(user_id, scan_id, jpeg())]
+
+    def test_without_the_original_it_says_to_upload_again(
+        self,
+        signed_in: TestClient,
+        factory: sessionmaker[Session],
+        store: LocalBlobStore,
+        user_id: uuid.UUID,
+        pipeline: FakePipeline,
+    ) -> None:
+        scan_id = self._failed(factory, store, user_id, kept=False)
+        assert signed_in.get(f"/scans/{scan_id}").json()["canRetry"] is False
+
+        response = signed_in.post(f"/scans/{scan_id}/retry")
+
+        assert response.status_code == 409
+        assert "Upload it again" in response.json()["detail"]
+        assert pipeline.resumed == []
+
+    def test_a_finished_scan_is_not_retried(
+        self,
+        signed_in: TestClient,
+        factory: sessionmaker[Session],
+        user_id: uuid.UUID,
+    ) -> None:
+        scan_id = store_scan(factory, user_id)
+
+        assert signed_in.get(f"/scans/{scan_id}").json()["canRetry"] is False
+        assert signed_in.post(f"/scans/{scan_id}/retry").status_code == 409
+
+    def test_another_users_scan_cannot_be_retried(
+        self,
+        client: TestClient,
+        factory: sessionmaker[Session],
+        store: LocalBlobStore,
+        user_id: uuid.UUID,
+        pipeline: FakePipeline,
+    ) -> None:
+        scan_id = self._failed(factory, store, user_id)
+        intruder = seed_user(client, "intruder@example.com")
+
+        response = client.post(
+            f"/scans/{scan_id}/retry", headers={"Authorization": f"Bearer {intruder}"}
+        )
+
+        assert response.status_code == 404
+        assert pipeline.resumed == []

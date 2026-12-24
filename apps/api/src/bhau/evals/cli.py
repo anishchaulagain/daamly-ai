@@ -6,6 +6,7 @@
     npm run eval -- run verdict --yes          # no prompt (the manual CI job)
     npm run eval -- compare results/a.json results/b.json
     npm run eval -- export-verdicts --limit 15 # cases from completed scans
+    npm run eval -- export-inputs --limit 30   # photos and quotations from kept uploads
 
 A run costs money, so it prints an estimate and asks first. Without a
 terminal to ask on, it refuses unless given ``--yes``.
@@ -25,6 +26,7 @@ from sqlalchemy.exc import OperationalError
 from bhau.core.db import create_db_engine, create_session_factory
 from bhau.core.scoping import unscoped_session
 from bhau.core.settings import Settings
+from bhau.core.storage import build_blob_store
 from bhau.extract.reader import TextReader
 from bhau.llm.factory import ModelSetup, build_model_setup
 from bhau.llm.pricing import PriceBook
@@ -36,15 +38,17 @@ from bhau.vision.client import VisionClient
 
 from .cases import (
     DEFAULT_DATA_DIR,
+    IDENTIFY_DIR,
     RESULTS_DIR,
     CaseError,
     IdentifyCase,
     VerdictCase,
     load_identify_cases,
     load_verdict_cases,
+    save_identify_cases,
     save_verdict_cases,
 )
-from .export import export_verdict_cases
+from .export import export_identify_cases, export_verdict_cases
 from .meter import MeteredProvider
 from .results import (
     RunSetup,
@@ -143,6 +147,12 @@ def _parser() -> argparse.ArgumentParser:
         "export-verdicts", help="add verdict cases from completed scans in the database"
     )
     export.add_argument("--limit", type=int, default=15)
+
+    inputs = commands.add_parser(
+        "export-inputs",
+        help="add identify cases from kept uploads, with labels drafted from each scan",
+    )
+    inputs.add_argument("--limit", type=int, default=30)
 
     return parser
 
@@ -335,6 +345,50 @@ def _export(args: argparse.Namespace, env: Environment, settings: Settings) -> i
     return 0
 
 
+def _export_inputs(args: argparse.Namespace, env: Environment, settings: Settings) -> int:
+    store = build_blob_store(settings)
+    if store is None:
+        env.out(
+            "Uploads are not kept (BHAU_STORAGE_BACKEND is empty), so there is nothing to export."
+        )
+        return 2
+
+    existing = load_identify_cases(args.data)
+    engine = create_db_engine(settings.database_url)
+    try:
+        with unscoped_session(create_session_factory(engine)) as session:
+            added = export_identify_cases(
+                session,
+                store,
+                limit=args.limit,
+                existing=existing,
+                files_dir=args.data / IDENTIFY_DIR / "files",
+            )
+    except OperationalError:
+        env.out(
+            "Cannot reach the database in BHAU_DATABASE_URL. "
+            "Start it with `npm run infra:up` and try again."
+        )
+        return 2
+    finally:
+        engine.dispose()
+
+    if not added:
+        env.out("No new scans with a kept original to export.")
+        return 0
+
+    path = save_identify_cases(existing + added, args.data)
+    env.out(f"Added {len(added)} identify case(s) to {path}:")
+    for case in added:
+        labels = ", ".join(f"{k}={v}" for k, v in case.expect.scored().items()) or "no labels"
+        env.out(f"  {case.id}: {case.file} ({labels})")
+    env.out(
+        "The labels are the scan's own answers. Correct them, mark unclear photos "
+        '"unsure": true, and cover phone and PAN numbers before committing.'
+    )
+    return 0
+
+
 def _default_ocr() -> OcrEngine | None:
     # Imported late: loading PaddleOCR is slow and only the extract suite
     # needs it.
@@ -369,6 +423,8 @@ def main(
             return _check(args, env)
         if args.command == "compare":
             return _compare(args, env)
+        if args.command == "export-inputs":
+            return _export_inputs(args, env, settings)
         return _export(args, env, settings)
     except (CaseError, PreparationError) as exc:
         env.out(f"Cannot run: {exc}")

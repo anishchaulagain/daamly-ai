@@ -268,7 +268,7 @@ Live runs gave 19 scans: 10 completed and 9 failed. Every failure came from the 
 **Phase 8 — Durability and safety.**
 - Rate limiting on `/auth/login` and `/auth/register`. *(Done 2026-12-24: sign-in per address (30 / 15 min) and per account (10 failures / 15 min, cleared by a success), sign-up per address (5 / hour). The dashboard forwards the browser's address, which the API trusts only from `BHAU_TRUSTED_PROXIES`. Counts are in-process until the worker work below moves them to Redis.)*
 - Alembic, with a baseline migration of the current schema, replacing `create_all` on boot. *(Done 2026-12-24: revision `0001` is the baseline. A database made by `create_all` is stamped at it rather than rebuilt. CI checks that the migrations build exactly the models' schema, on SQLite and on Postgres.)*
-- Uploads stored in MinIO, so originals are kept for rescans and eval fixtures.
+- Uploads stored in MinIO, so originals are kept for rescans and eval fixtures. *(Done 2026-12-24: originals are kept per user, in MinIO (`s3`) or a folder (`local`). A failed scan can be retried from its original with `POST /scans/{id}/retry` and the "Try again" button, reusing finished stages. `npm run eval -- export-inputs` turns kept originals into identify cases with drafted labels.)*
 - A Celery worker runs scans instead of API threads, with progress over Redis pub/sub so SSE survives restarts and works with more than one API process.
 
 **Phase 9 — Search coverage.** This is the largest remaining quality limit, since most search engines block us.

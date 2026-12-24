@@ -45,6 +45,7 @@ from bhau.core.cache import CacheHit, find_cached_scan
 from bhau.core.models import Scan, ScanStatus, Stage, StageResult, StageStatus, Upload
 from bhau.core.quota import DEFAULT_DAILY_REQUESTS, REQUESTS_PER_SCAN, QuotaLedger
 from bhau.core.scoping import owned_session
+from bhau.core.storage import BlobStore, StorageError, upload_key
 from bhau.extract.fuse import fuse
 from bhau.extract.query import ProductQuery
 from bhau.ingest.stage import IngestResult, ingest
@@ -148,6 +149,7 @@ class ScanPipeline:
         verdict: VerdictStage | None = None,
         reader: TextReaderStage | None = None,
         daily_limit: int = DEFAULT_DAILY_REQUESTS,
+        store: BlobStore | None = None,
     ) -> None:
         self._factory = factory
         self._vision = vision
@@ -156,6 +158,7 @@ class ScanPipeline:
         self._ocr_engine = ocr_engine
         self._verdict = verdict
         self._daily_limit = daily_limit
+        self._store = store
 
     def run(
         self,
@@ -189,7 +192,7 @@ class ScanPipeline:
             ledger.reserve(REQUESTS_PER_SCAN)
 
             ingested = ingest(data, filename)
-            upload = self._store_upload(session, ingested, filename)
+            upload = self._store_upload(session, user_id, ingested, data, filename)
             record(Stage.INGEST, StageStatus.SUCCEEDED, _ingest_detail(ingested))
 
             hit = find_cached_scan(session, sha256=ingested.sha256, phash=ingested.perceptual_hash)
@@ -616,14 +619,36 @@ class ScanPipeline:
     # -- persistence --------------------------------------------------------
 
     def _store_upload(
-        self, session: Session, ingested: IngestResult, filename: str | None
+        self,
+        session: Session,
+        user_id: UUID,
+        ingested: IngestResult,
+        data: bytes,
+        filename: str | None,
     ) -> Upload:
+        """Record the upload, and keep the original bytes.
+
+        The original, not the normalised image: a retry re-runs ingest, and
+        a HEIC or a PDF is worth more as an eval case than its JPEG.
+
+        Never fatal. A scan whose original could not be kept still runs; it
+        just cannot be retried without the file.
+        """
+        key = upload_key(user_id, ingested.sha256)
+        mime_type = _original_mime_type(ingested)
+
+        if self._store is not None:
+            try:
+                self._store.put(key, data, mime_type)
+            except StorageError as exc:
+                logger.warning("could not keep the original upload: %s", exc)
+
         upload = Upload(
             sha256=ingested.sha256,
             phash=ingested.perceptual_hash,
-            mime_type=_mime_type(ingested),
-            byte_size=len(ingested.image.data) if ingested.image else 0,
-            storage_key=f"uploads/{ingested.sha256}",
+            mime_type=mime_type,
+            byte_size=len(data),
+            storage_key=key,
             original_filename=filename,
         )
         session.add(upload)
@@ -764,8 +789,25 @@ def _identity_name(identity: ProductIdentity) -> str:
     return ProductQuery(brand=identity.brand, model=identity.model_guess).display_name
 
 
-def _mime_type(ingested: IngestResult) -> str:
-    return "application/pdf" if ingested.pdf is not None else "image/jpeg"
+_IMAGE_TYPES = {
+    "JPEG": "image/jpeg",
+    "MPO": "image/jpeg",
+    "PNG": "image/png",
+    "WEBP": "image/webp",
+    "HEIF": "image/heif",
+    "GIF": "image/gif",
+    "BMP": "image/bmp",
+    "TIFF": "image/tiff",
+}
+
+
+def _original_mime_type(ingested: IngestResult) -> str:
+    """What the uploaded file was, as detected from its bytes."""
+    if ingested.pdf is not None:
+        return "application/pdf"
+    if ingested.image is not None:
+        return _IMAGE_TYPES.get(ingested.image.source_format.upper(), "application/octet-stream")
+    return "application/octet-stream"
 
 
 def _ingest_detail(ingested: IngestResult) -> str:

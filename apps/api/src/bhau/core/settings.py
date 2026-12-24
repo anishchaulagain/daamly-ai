@@ -72,6 +72,26 @@ class Settings(BaseSettings):
     """Model requests one user may spend a day. A guard against abuse and
     runaway cost, counted per user rather than per key."""
 
+    storage_backend: Literal["", "local", "s3"] = "local"
+    """Where original uploads are kept, so a failed scan can be retried
+    without the file and a real upload can become an eval case. ``s3`` is
+    MinIO (docker-compose) or any S3 API; ``local`` is a directory, for
+    development without Docker; empty keeps nothing."""
+
+    storage_dir: str = ".data/uploads"
+    """For ``local``. Relative to where the API is started."""
+
+    s3_endpoint: str = "localhost:9000"
+    """Host and port, without a scheme: the MinIO in docker-compose."""
+
+    s3_access_key: str = ""
+    s3_secret_key: str = ""
+    s3_bucket: str = "daamly-uploads"
+    s3_secure: bool = False
+    """HTTPS. Off for the local MinIO; on for anything reached over a network."""
+
+    s3_region: str = ""
+
     max_upload_bytes: int = 15 * 1024 * 1024
     """Refused before the body is read. A phone photo is 2-5MB and a PDF
     quotation rarely more; anything far above that is a mistake or an

@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from bhau.core.db import create_db_engine, create_session_factory, migrate
 from bhau.core.ratelimit import MemoryRateLimiter, RateLimiter
 from bhau.core.settings import Settings, get_settings
+from bhau.core.storage import BlobStore, build_blob_store
 from bhau.extract.reader import TextReader
 from bhau.llm.factory import ModelSetup, build_model_setup
 from bhau.llm.pricing import PriceBook
@@ -49,7 +50,10 @@ logger = logging.getLogger(__name__)
 
 
 def build_pipeline(
-    settings: Settings, sessions: sessionmaker[Session], models: ModelSetup | None = None
+    settings: Settings,
+    sessions: sessionmaker[Session],
+    models: ModelSetup | None = None,
+    store: BlobStore | None = None,
 ) -> ScanPipeline:
     """Wire the stages into a pipeline.
 
@@ -93,6 +97,7 @@ def build_pipeline(
         # later as an unidentified product.
         reader=TextReader(provider, models.text_model, unavailable=unavailable),
         daily_limit=settings.daily_request_limit,
+        store=store,
     )
 
 
@@ -120,12 +125,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if settings.migrate_on_start:
             migrate(engine)
 
+    if not hasattr(app.state, "store"):
+        app.state.store = build_blob_store(settings)
+
     if not hasattr(app.state, "jobs"):
         app.state.jobs = JobRegistry()
 
     if not hasattr(app.state, "pipeline"):
         models = build_model_setup(settings)
-        app.state.pipeline = build_pipeline(settings, app.state.sessions, models)
+        app.state.pipeline = build_pipeline(settings, app.state.sessions, models, app.state.store)
 
         if models.available:
             logger.info(
@@ -150,6 +158,7 @@ def create_app(
     pipeline: ScanPipeline | None = None,
     jobs: JobRegistry | None = None,
     rate_limiter: RateLimiter | None = None,
+    store: BlobStore | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -185,6 +194,8 @@ def create_app(
         app.state.pipeline = pipeline
     if jobs is not None:
         app.state.jobs = jobs
+    if store is not None:
+        app.state.store = store
 
     app.include_router(auth.router)
     app.include_router(scans.router)

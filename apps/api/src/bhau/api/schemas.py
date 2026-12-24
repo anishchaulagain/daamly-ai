@@ -344,6 +344,9 @@ class ScanResponse(Camel):
     shipping_incomplete: bool
     cached_reason: str | None = None
     failure_reason: str | None = None
+    can_retry: bool = False
+    """The scan stopped early and its original upload was kept, so it can be
+    tried again without the file."""
 
     @field_serializer("observed_at")
     def _as_utc(self, moment: datetime) -> datetime:
@@ -362,6 +365,7 @@ class ScanResponse(Camel):
         quoted_npr: int | None = None,
         cached_reason: str | None = None,
         failure_reason: str | None = None,
+        can_retry: bool = False,
     ) -> ScanResponse:
         return cls(
             id=scan_id,
@@ -380,6 +384,7 @@ class ScanResponse(Camel):
             shipping_incomplete=table.shipping_incomplete,
             cached_reason=cached_reason,
             failure_reason=failure_reason,
+            can_retry=can_retry,
         )
 
 
