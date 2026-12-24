@@ -18,6 +18,7 @@
     "api:lint": "uv run ruff check .",
     "api:format": "uv run ruff format .",
     "api:typecheck": "uv run mypy",
+    "eval": "uv run python -m bhau.evals",
     "web:dev": "npm run dev --workspace=@bhau/web",
     "web:build": "npm run build --workspace=@bhau/web",
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
