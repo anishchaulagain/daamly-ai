@@ -27,6 +27,10 @@ from bhau.core.db import create_all, create_db_engine, create_session_factory
 from bhau.core.settings import Settings, get_settings
 from bhau.extract.reader import TextReader
 from bhau.llm.factory import ModelSetup, build_model_setup
+from bhau.llm.pricing import PriceBook
+from bhau.observe.logs import configure_logging
+from bhau.observe.recorder import RecordingProvider
+from bhau.observe.tracing import configure_tracing
 from bhau.ocr.engine import PaddleEngine
 from bhau.reason.verdict import VerdictClient
 from bhau.scan.pipeline import ScanPipeline
@@ -66,19 +70,27 @@ def build_pipeline(
     models = models or build_model_setup(settings)
     unavailable = models.problem or "No model provider is configured"
 
+    # Every model call is recorded: a model_calls row with tokens and cost,
+    # a span, and a log line.
+    provider = (
+        RecordingProvider(models.provider, sessions, PriceBook(settings.model_prices))
+        if models.provider is not None
+        else None
+    )
+
     return ScanPipeline(
         sessions,
-        vision=VisionClient(models.provider, models.vision_model, unavailable=unavailable),
+        vision=VisionClient(provider, models.vision_model, unavailable=unavailable),
         search=search,
         ocr_engine=PaddleEngine(),
-        verdict=VerdictClient(models.provider, models.text_model, unavailable=unavailable)
+        verdict=VerdictClient(provider, models.text_model, unavailable=unavailable)
         if models.available
         else None,
         # Reads PDF quotations, which have no image for the vision model.
         # Built even without a provider, like the vision client, so a
         # quotation scan reports the missing setting rather than failing
         # later as an unidentified product.
-        reader=TextReader(models.provider, models.text_model, unavailable=unavailable),
+        reader=TextReader(provider, models.text_model, unavailable=unavailable),
         daily_limit=settings.daily_request_limit,
     )
 
@@ -95,6 +107,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """
     settings = getattr(app.state, "settings", None) or get_settings()
     owns_engine = not hasattr(app.state, "sessions")
+
+    configure_logging(settings.log_format)
+    configure_tracing()
 
     if owns_engine:
         engine = create_db_engine(settings.database_url)

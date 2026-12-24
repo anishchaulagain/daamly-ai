@@ -26,6 +26,8 @@ from bhau.core.models import Scan, ScanStatus, Stage, StageResult, StageStatus
 from bhau.core.quota import REQUESTS_PER_SCAN, QuotaExceededError, QuotaLedger
 from bhau.core.scoping import owned_session
 from bhau.extract.query import ProductQuery
+from bhau.observe.context import CallContext
+from bhau.observe.context import current as current_context
 from bhau.reason.stats import PriceTable
 from bhau.reason.verdict import Verdict, VerdictUnavailableError
 from bhau.scan.pipeline import ScanPipeline, StageEvent
@@ -576,3 +578,26 @@ class TestQuotations:
         assert report.query is not None
         assert report.query.brand is None
         assert report.query.needs_confirmation
+
+
+class TestAttribution:
+    def test_model_calls_run_inside_the_scans_context(
+        self, factory: sessionmaker[Session], search: FakeSearch, alice: uuid.UUID
+    ) -> None:
+        """So the recorder can charge each call to the right user and scan,
+        without the scan id being threaded through every client."""
+        seen: list[CallContext | None] = []
+
+        class WatchingVision(FakeVision):
+            def identify(self, image: bytes, mime_type: str = "image/jpeg") -> ProductIdentity:
+                seen.append(current_context())
+                return super().identify(image, mime_type)
+
+        pipeline = ScanPipeline(factory, vision=WatchingVision(), search=search)
+        report = pipeline.run(alice, jpeg())
+
+        (context,) = seen
+        assert context is not None
+        assert context.user_id == alice
+        assert context.scan_id == report.scan_id
+        assert current_context() is None
