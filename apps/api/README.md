@@ -14,6 +14,7 @@ src/bhau/
 ├─ search/        Stage 4 — SearXNG client, retail and social adapters
 ├─ match/         Stage 5 — identifier, lexical, semantic and rerank signals
 ├─ reason/        Stage 6 — LLM price-difference explainer
+├─ migrations/    Alembic revisions; v0001 is the baseline schema
 ├─ observe/       Model-call recording, tracing, scan-tagged logs, usage summaries
 ├─ evals/         Eval harness and `npm run eval` CLI (cases live in ../../evals/)
 └─ core/          Cross-cutting: config, db, auth, quota, rate limiting
@@ -33,6 +34,9 @@ uv run ruff check .               # lint
 uv run ruff format .              # format
 uv run mypy                       # type-check
 uv run uvicorn bhau.main:app --reload --app-dir apps/api/src
+
+npm run db:migrate                # apply migrations (the API also does this on start)
+npm run db:revision -- --rev-id 0002 -m "add listings table"   # after a model change
 ```
 
 ## OCR setup

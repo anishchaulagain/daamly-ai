@@ -199,8 +199,8 @@ daamly/
 **Prerequisites:** Docker, Node 22+, Python 3.12+, [uv](https://docs.astral.sh/uv/)
 
 ```bash
-git clone https://github.com/anishchaulagain/product-discovery-and-price-intelligence-system.git
-cd product-discovery-and-price-intelligence-system
+git clone https://github.com/anishchaulagain/daamly-ai.git
+cd daamly-ai
 
 cp .env.example .env     # set BHAU_LLM_PROVIDER and BHAU_LLM_API_KEY
 docker compose -f infra/docker-compose.yml up -d
@@ -208,6 +208,8 @@ docker compose -f infra/docker-compose.yml up -d
 uv sync && npm run api:dev
 cd apps/web && npm install && npm run dev
 ```
+
+The API applies database migrations when it starts. To run them on their own, use `npm run db:migrate`. After changing a model, add a revision with `npm run db:revision -- --rev-id 0002 -m "what changed"`. CI fails if the models and the migrations disagree.
 
 ### A note on model cost
 
