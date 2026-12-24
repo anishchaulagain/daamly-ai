@@ -53,6 +53,11 @@ dependencies = [
     "opentelemetry-exporter-otlp-proto-http>=1.46.1",
     # Original uploads (bhau/core/storage.py): MinIO, or any S3 API.
     "minio>=7.2.20",
+    # Scan jobs (bhau/jobs): with BHAU_SCAN_WORKER on, scans run on a Celery
+    # worker and report progress through Redis, which also holds the sign-in
+    # counts once there is more than one API process.
+    "celery>=5.4",
+    "redis>=5.2",
 ]
 
 [build-system]
