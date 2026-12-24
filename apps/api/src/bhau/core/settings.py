@@ -30,6 +30,11 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://bhau:bhau@localhost:5432/bhau"
 
+    migrate_on_start: bool = True
+    """Apply pending migrations when the API starts. Turn off when running
+    several API processes, and run ``npm run db:migrate`` once per deploy
+    instead, so they do not race to migrate."""
+
     llm_provider: Literal["", "anthropic", "openai", "gateway"] = ""
     """Who answers model requests. Empty means none: scans fail at
     identification with a sentence naming the missing setting, rather than
