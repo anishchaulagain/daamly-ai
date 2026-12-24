@@ -22,6 +22,7 @@ from bhau.search.fetch import Fetcher
 from bhau.search.searxng import SearxngClient
 from bhau.search.stage import SearchStage
 from bhau.search.stores.booksmandala import BooksMandalaAdapter
+from bhau.search.stores.itti import IttiAdapter
 from bhau.search.stores.neostore import NeoStoreAdapter
 from bhau.vision.client import VisionClient
 
@@ -46,7 +47,7 @@ def build_pipeline(
     search = SearchStage(
         metasearch=SearxngClient(settings.searxng_url),
         fetcher=fetcher,
-        adapters=[NeoStoreAdapter(), BooksMandalaAdapter()],
+        adapters=[NeoStoreAdapter(), IttiAdapter(), BooksMandalaAdapter()],
     )
 
     models = models or build_model_setup(settings)
