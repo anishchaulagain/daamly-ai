@@ -20,11 +20,13 @@ from __future__ import annotations
 
 import io
 import uuid
+from pathlib import Path
 
 import pytest
-from bhau.core.models import Scan, ScanStatus, Stage, StageResult, StageStatus
+from bhau.core.models import Scan, ScanStatus, Stage, StageResult, StageStatus, Upload
 from bhau.core.quota import REQUESTS_PER_SCAN, QuotaExceededError, QuotaLedger
 from bhau.core.scoping import owned_session
+from bhau.core.storage import LocalBlobStore, StorageError
 from bhau.extract.query import ProductQuery
 from bhau.observe.context import CallContext
 from bhau.observe.context import current as current_context
@@ -601,3 +603,62 @@ class TestAttribution:
         assert context.user_id == alice
         assert context.scan_id == report.scan_id
         assert current_context() is None
+
+
+class TestKeepingTheOriginal:
+    """The original bytes are kept so a failed scan can be retried without
+    the file, under a key that belongs to the user."""
+
+    def test_the_original_is_stored_under_the_users_key(
+        self, factory: sessionmaker[Session], alice: uuid.UUID, tmp_path: Path
+    ) -> None:
+        store = LocalBlobStore(tmp_path)
+        data = jpeg()
+        ScanPipeline(factory, vision=FakeVision(), search=FakeSearch(), store=store).run(
+            alice, data
+        )
+
+        with owned_session(factory, alice) as session:
+            upload = session.execute(select(Upload)).scalar_one()
+
+        assert upload.storage_key.startswith(f"uploads/{alice}/")
+        assert upload.mime_type == "image/jpeg"
+        assert upload.byte_size == len(data)
+        assert store.get(upload.storage_key) == data
+
+    def test_a_store_that_fails_does_not_fail_the_scan(
+        self, factory: sessionmaker[Session], alice: uuid.UUID
+    ) -> None:
+        class Broken:
+            def put(self, key: str, data: bytes, content_type: str) -> None:
+                raise StorageError("MinIO is down")
+
+            def get(self, key: str) -> bytes:
+                raise StorageError("MinIO is down")
+
+            def exists(self, key: str) -> bool:
+                return False
+
+        report = ScanPipeline(
+            factory, vision=FakeVision(), search=FakeSearch(), store=Broken()
+        ).run(alice, jpeg())
+
+        assert report.status is ScanStatus.COMPLETE
+
+    def test_a_failed_scan_resumes_from_the_kept_original(
+        self, factory: sessionmaker[Session], alice: uuid.UUID, tmp_path: Path
+    ) -> None:
+        store = LocalBlobStore(tmp_path)
+        failed = ScanPipeline(
+            factory, vision=FakeVision(fails=True), search=FakeSearch(), store=store
+        ).run(alice, jpeg())
+        assert failed.status is ScanStatus.FAILED
+
+        with owned_session(factory, alice) as session:
+            upload = session.execute(select(Upload)).scalar_one()
+
+        retried = ScanPipeline(
+            factory, vision=FakeVision(), search=FakeSearch(), store=store
+        ).resume(alice, failed.scan_id, store.get(upload.storage_key))
+
+        assert retried.status is ScanStatus.COMPLETE
