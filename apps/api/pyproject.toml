@@ -44,6 +44,9 @@ dependencies = [
     # rather than at the first registration -- the better of the two, and
     # still not something to discover in production.
     "email-validator>=2.2",
+    "opentelemetry-api>=1.46.1",
+    "opentelemetry-sdk>=1.46.1",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.1",
 ]
 
 [build-system]

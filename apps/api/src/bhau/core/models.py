@@ -30,6 +30,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     Enum,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -123,6 +124,18 @@ class Stage(StrEnum):
     SEARCH = "search"
     MATCH = "match"
     REASON = "reason"
+
+
+class ModelCallOutcome(StrEnum):
+    """How one model request ended. Mirrors the provider error types, so a
+    failure on the usage page says what kind of thing went wrong."""
+
+    OK = "ok"
+    AUTH_ERROR = "auth_error"
+    UNAVAILABLE = "unavailable"
+    REQUEST_ERROR = "request_error"
+    REFUSAL = "refusal"
+    OUTPUT_ERROR = "output_error"
 
 
 class StageStatus(StrEnum):
@@ -308,3 +321,44 @@ class QuotaUsage(Base, Owned):
     scans_started: Mapped[int] = mapped_column(Integer, default=0)
 
     __table_args__ = (UniqueConstraint("user_id", "day", name="uq_quota_usage_user_day"),)
+
+
+class ModelCall(Base, Owned):
+    """One request to a model provider: what it cost, how long it took, how
+    it ended.
+
+    Written in its own transaction as the call finishes, not with the scan.
+    A scan that fails rolls back, and the calls it made are exactly the ones
+    worth seeing. That is also why ``scan_id`` has no foreign key: the scan
+    row is not committed yet when its first call is recorded.
+    """
+
+    __tablename__ = "model_calls"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    scan_id: Mapped[uuid.UUID | None] = mapped_column(index=True, default=None)
+
+    stage: Mapped[str] = mapped_column(String(32))
+    """Which part of the pipeline asked: vision, reader or verdict."""
+
+    provider: Mapped[str] = mapped_column(String(32))
+    model: Mapped[str] = mapped_column(String(128))
+    """The model that answered, or the one asked for when nothing did."""
+
+    outcome: Mapped[ModelCallOutcome] = mapped_column(_enum_column(ModelCallOutcome))
+    error: Mapped[str | None] = mapped_column(Text, default=None)
+
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cache_read_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cache_write_tokens: Mapped[int] = mapped_column(Integer, default=0)
+
+    cost_usd: Mapped[float | None] = mapped_column(Float, default=None)
+    """Estimated from list prices. ``None`` when the model's price is not
+    known -- an honest gap rather than a guessed number."""
+
+    latency_ms: Mapped[int] = mapped_column(Integer, default=0)
+    request_id: Mapped[str | None] = mapped_column(String(128), default=None)
+    """The provider's id for the request, for a support ticket."""
+
+    created_at: Mapped[datetime] = mapped_column(default=_now, index=True)
