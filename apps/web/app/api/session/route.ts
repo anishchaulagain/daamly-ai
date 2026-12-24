@@ -17,10 +17,15 @@ export async function POST(request: Request): Promise<NextResponse> {
     mode: "login" | "register";
   };
 
+  // Next.js sets this to the browser's address (or extends the one a proxy
+  // in front of it sent). Passed on so the API's limits are per visitor.
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  const credentials = { email: body.email, password: body.password };
+
   const result =
     body.mode === "register"
-      ? await register({ email: body.email, password: body.password })
-      : await login({ email: body.email, password: body.password });
+      ? await register(credentials, forwardedFor)
+      : await login(credentials, forwardedFor);
 
   if (!result.ok) {
     return NextResponse.json({ error: result.error.message }, { status: statusFor(result.error.kind) });
@@ -48,6 +53,8 @@ export async function DELETE(): Promise<NextResponse> {
 
 function statusFor(kind: string): number {
   if (kind === "unauthorized") return 401;
+  // Too many attempts. The API's sentence says how long to wait.
+  if (kind === "quota") return 429;
   if (kind === "offline") return 503;
   return 400;
 }
