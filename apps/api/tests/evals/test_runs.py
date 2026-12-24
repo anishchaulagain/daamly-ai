@@ -16,11 +16,17 @@ from typing import Any
 import pytest
 from bhau.core.models import Scan, ScanStatus, Stage, StageResult, StageStatus, Upload
 from bhau.core.scoping import owned_session, unscoped_session
-from bhau.evals.cases import VerdictCase, load_verdict_cases
+from bhau.core.storage import LocalBlobStore, upload_key
+from bhau.evals.cases import (
+    VerdictCase,
+    load_identify_cases,
+    load_verdict_cases,
+    save_identify_cases,
+)
 from bhau.evals.cli import Environment, main
-from bhau.evals.export import export_verdict_cases
+from bhau.evals.export import DRAFTED_NOTE, export_identify_cases, export_verdict_cases
 from bhau.evals.results import compare, load_result
-from bhau.extract.query import ProductQuery
+from bhau.extract.query import ProductQuery, Variant
 from bhau.llm import LLMUnavailableError
 from bhau.llm.factory import ModelSetup
 from bhau.llm.pricing import PriceBook
@@ -358,3 +364,82 @@ class TestExport:
     def test_cases_round_trip_through_the_file(self, data: Path) -> None:
         cases = load_verdict_cases(data)
         assert cases[0].product == "Dell Vostro 15 3520"
+
+
+class TestExportInputs:
+    def _kept_scan(
+        self,
+        factory: sessionmaker[Session],
+        owner: uuid.UUID,
+        store: LocalBlobStore,
+        *,
+        kept: bool = True,
+    ) -> uuid.UUID:
+        key = upload_key(owner, uuid.uuid4().hex)
+        if kept:
+            store.put(key, quotation(), "application/pdf")
+        with owned_session(factory, owner) as session:
+            upload = Upload(
+                sha256="b" * 64, mime_type="application/pdf", byte_size=1, storage_key=key
+            )
+            session.add(upload)
+            session.flush()
+            scan = Scan(upload_id=upload.id, status=ScanStatus.COMPLETE)
+            session.add(scan)
+            session.flush()
+            query = ProductQuery(
+                brand="Dell",
+                model="Dell Vostro 15 3520",
+                category="laptop",
+                variant=Variant(storage="512GB", ram="16GB"),
+            )
+            session.add(
+                StageResult(
+                    scan_id=scan.id,
+                    stage=Stage.EXTRACT,
+                    status=StageStatus.SUCCEEDED,
+                    payload=serde.query_to_payload(query),
+                )
+            )
+            return scan.id
+
+    def test_kept_uploads_become_cases_with_drafted_labels(
+        self, factory: sessionmaker[Session], alice: uuid.UUID, tmp_path: Path
+    ) -> None:
+        store = LocalBlobStore(tmp_path / "store")
+        scan_id = self._kept_scan(factory, alice, store)
+        self._kept_scan(factory, alice, store, kept=False)
+        files = tmp_path / "evals" / "identify" / "files"
+
+        with unscoped_session(factory) as session:
+            cases = export_identify_cases(session, store, limit=30, existing=[], files_dir=files)
+
+        assert [case.id for case in cases] == [f"scan-{str(scan_id)[:8]}"]
+        case = cases[0]
+        assert case.file == f"files/scan-{str(scan_id)[:8]}.pdf"
+        assert (files / f"scan-{str(scan_id)[:8]}.pdf").read_bytes().startswith(b"%PDF")
+        assert case.expect.scored() == {
+            "brand": "Dell",
+            "category": "laptop",
+            "model": "Vostro 15 3520",
+            "ram": "16GB",
+            "storage": "512GB",
+        }
+        assert case.notes == DRAFTED_NOTE
+
+    def test_saved_cases_load_back_with_only_the_drafted_fields(
+        self, factory: sessionmaker[Session], alice: uuid.UUID, tmp_path: Path
+    ) -> None:
+        store = LocalBlobStore(tmp_path / "store")
+        self._kept_scan(factory, alice, store)
+        data = tmp_path / "evals"
+
+        with unscoped_session(factory) as session:
+            cases = export_identify_cases(
+                session, store, limit=30, existing=[], files_dir=data / "identify" / "files"
+            )
+        save_identify_cases(cases, data)
+
+        loaded = load_identify_cases(data)
+        assert loaded[0].expect.scored() == cases[0].expect.scored()
+        assert "cpu" not in loaded[0].expect.scored()

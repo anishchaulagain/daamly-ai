@@ -141,3 +141,17 @@ def save_verdict_cases(cases: list[VerdictCase], data_dir: Path = DEFAULT_DATA_D
     payload = [case.model_dump(exclude_defaults=True) for case in cases]
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return path
+
+
+def save_identify_cases(cases: list[IdentifyCase], data_dir: Path = DEFAULT_DATA_DIR) -> Path:
+    path = data_dir / IDENTIFY_DIR / CASES_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = [
+        {
+            **case.model_dump(exclude_defaults=True, exclude={"expect"}),
+            "expect": case.expect.model_dump(include=case.expect.model_fields_set),
+        }
+        for case in cases
+    ]
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return path

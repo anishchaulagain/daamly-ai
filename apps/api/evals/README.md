@@ -51,6 +51,14 @@ A good set mixes clear product photos, labels and boxes, text-layer and scanned 
 
 Before committing a quotation, cover phone, PAN and invoice numbers. The files are committed so that runs can be compared over time.
 
+Scans keep their original uploads, so real ones can be turned into cases:
+
+```bash
+npm run eval -- export-inputs --limit 30
+```
+
+This copies each kept original into `identify/files/` and drafts its labels from what the scan concluded. The drafts are the scan's own answers, so correct each one, mark unclear photos `"unsure": true`, and delete the note once checked.
+
 ## Adding price tables
 
 Verdict cases come from completed scans in your local database:
