@@ -211,7 +211,7 @@ cd apps/web && npm install && npm run dev
 
 ### A note on model cost
 
-A scan makes at most two model requests: one to identify the product (or read the quotation) and one to explain the prices. With Claude Opus 5.5 that is roughly two to three US cents a scan; a cheaper model can be set per step. Duplicate uploads are answered from cache, and each user has a daily request limit (`BHAU_DAILY_REQUEST_LIMIT`, default 100).
+A scan makes at most two model requests: one to identify the product (or read the quotation) and one to explain the prices. With Claude Opus 5.5 that is roughly two to three US cents a scan; a cheaper model can be set per step. Duplicate uploads are answered from cache, and each user has a daily request limit (`BHAU_DAILY_REQUEST_LIMIT`, default 100). Sign-in and sign-up are rate limited, per address and, for sign-in, per account, so new accounts can't be created in bulk to get more requests.
 
 ### Watching the models
 
