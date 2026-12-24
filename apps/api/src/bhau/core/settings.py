@@ -72,6 +72,13 @@ class Settings(BaseSettings):
     quotation rarely more; anything far above that is a mistake or an
     attempt to fill the disk."""
 
+    trusted_proxies: list[str] = ["127.0.0.1", "::1"]
+    """Addresses or networks allowed to say who the client is, through
+    X-Forwarded-For. The dashboard's server calls the API on the user's
+    behalf, so without this every sign-in would come from one address. A
+    forwarded address from anywhere else is ignored: it is a header anyone
+    can write."""
+
     cors_origins: list[str] = ["http://localhost:3000"]
     """The dashboard in development. Production origins come from the
     environment."""
