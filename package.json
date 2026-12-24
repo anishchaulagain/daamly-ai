@@ -19,6 +19,7 @@
     "api:format": "uv run ruff format .",
     "api:typecheck": "uv run mypy",
     "eval": "uv run python -m bhau.evals",
+    "worker": "uv run celery -A bhau.jobs.worker worker --pool threads --concurrency 3 --queues scans --loglevel INFO",
     "db:migrate": "uv run alembic -c apps/api/alembic.ini upgrade head",
     "db:revision": "uv run alembic -c apps/api/alembic.ini revision --autogenerate",
     "web:dev": "npm run dev --workspace=@bhau/web",
