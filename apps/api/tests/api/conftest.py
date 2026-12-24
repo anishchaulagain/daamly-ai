@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from bhau.api.app import create_app
@@ -17,6 +18,7 @@ from bhau.api.progress import JobRegistry
 from bhau.core.models import ScanStatus
 from bhau.core.scoping import owned_session, unscoped_session
 from bhau.core.settings import Settings
+from bhau.core.storage import LocalBlobStore
 from bhau.extract.query import ProductQuery
 from bhau.reason.verdict import Verdict
 from bhau.scan.pipeline import ScanReport, StageEvent
@@ -35,6 +37,7 @@ class FakePipeline:
 
     def __init__(self) -> None:
         self.calls: list[tuple[uuid.UUID, int]] = []
+        self.resumed: list[tuple[uuid.UUID, uuid.UUID, bytes]] = []
         self.raises: Exception | None = None
         self.report: ScanReport | None = None
         self.events: list[StageEvent] = []
@@ -62,6 +65,18 @@ class FakePipeline:
             verdict=Verdict(),
         )
 
+    def resume(
+        self,
+        user_id: uuid.UUID,
+        scan_id: uuid.UUID,
+        data: bytes,
+        on_progress: object = None,
+    ) -> ScanReport:
+        self.resumed.append((user_id, scan_id, data))
+        if self.raises is not None:
+            raise self.raises
+        return self.report or ScanReport(scan_id=scan_id, status=ScanStatus.COMPLETE)
+
 
 @pytest.fixture
 def pipeline() -> FakePipeline:
@@ -77,12 +92,23 @@ def settings() -> Settings:
 
 
 @pytest.fixture
-def app(factory: sessionmaker[Session], pipeline: FakePipeline, settings: Settings) -> FastAPI:
+def store(tmp_path: Path) -> LocalBlobStore:
+    return LocalBlobStore(tmp_path / "uploads")
+
+
+@pytest.fixture
+def app(
+    factory: sessionmaker[Session],
+    pipeline: FakePipeline,
+    settings: Settings,
+    store: LocalBlobStore,
+) -> FastAPI:
     return create_app(
         settings,
         sessions=factory,
         pipeline=pipeline,  # type: ignore[arg-type]
         jobs=JobRegistry(),
+        store=store,
     )
 
 
