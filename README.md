@@ -213,6 +213,18 @@ cd apps/web && npm install && npm run dev
 
 A scan makes at most two model requests: one to identify the product (or read the quotation) and one to explain the prices. With Claude Opus 5.5 that is roughly two to three US cents a scan; a cheaper model can be set per step. Duplicate uploads are answered from cache, and each user has a daily request limit (`BHAU_DAILY_REQUEST_LIMIT`, default 100).
 
+### Watching the models
+
+Every model call is recorded with its step, model, tokens, estimated cost, latency and outcome. The **Usage** page in the dashboard shows the totals, a breakdown by step and model, and recent failures. Costs come from list prices; set `BHAU_MODEL_PRICES` for models Daamly doesn't know. Log lines carry the scan they belong to, and `BHAU_LOG_FORMAT=json` switches to one JSON object per line.
+
+To see each scan as a trace, start Jaeger and point the API at it:
+
+```bash
+docker compose -f infra/docker-compose.yml --profile observability up -d jaeger
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318   # then restart the API
+# traces: http://localhost:16686, service "daamly-api"
+```
+
 ---
 
 ## Roadmap
