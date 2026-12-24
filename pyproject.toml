@@ -22,6 +22,9 @@ dev = [
     # Generates the barcode fixtures the OCR tests decode, so no barcode
     # images need committing as binaries.
     "python-barcode>=0.15",
+    # An in-process Redis, so the job board and the sign-in counts are tested
+    # against the real commands without a container.
+    "fakeredis>=2.26",
 ]
 
 # ---------------------------------------------------------------------------
@@ -73,6 +76,7 @@ module = [
     "barcode.*",
     "paddleocr.*",
     "paddle.*",
+    "celery.*",
 ]
 ignore_missing_imports = true
 

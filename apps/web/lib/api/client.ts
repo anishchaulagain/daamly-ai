@@ -221,6 +221,11 @@ export type ScanProgress =
  * app's own proxy route, which holds the token in a cookie it cannot read;
  * anything server-side points it at the API and passes the token.
  *
+ * A dropped connection is picked up again, with the id of the last event as
+ * `Last-Event-ID`, so only what was missed is sent. That covers a phone
+ * changing networks and, when scans run on the worker, an API restart: the
+ * scan carries on regardless and its progress is waiting in Redis.
+ *
  * Returns a function that stops watching. Calling it is not optional: a scan
  * page left open holds the connection until the scan ends otherwise.
  */
@@ -232,70 +237,131 @@ export function watchScan(
   const controller = new AbortController();
 
   void (async () => {
-    let response: Response;
+    let lastId: string | null = null;
+    let failures = 0;
 
-    try {
-      response = await fetch(url, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        signal: controller.signal,
-        cache: "no-store",
-      });
-    } catch {
-      onProgress({ kind: "failed", reason: "Lost the connection while scanning." });
-      return;
-    }
-
-    if (!response.ok || !response.body) {
-      onProgress({ kind: "failed", reason: "Could not follow the scan." });
-      return;
-    }
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-
-    try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-
-        // Events are separated by a blank line. A chunk can split one in
-        // half, so only whole events are taken and the remainder stays in
-        // the buffer.
-        let boundary = buffer.indexOf("\n\n");
-        while (boundary !== -1) {
-          const raw = buffer.slice(0, boundary);
-          buffer = buffer.slice(boundary + 2);
-          const parsed = parseEvent(raw);
-          if (parsed) onProgress(parsed);
-          boundary = buffer.indexOf("\n\n");
+    while (!controller.signal.aborted) {
+      if (failures > 0) {
+        if (failures > RECONNECT_ATTEMPTS) {
+          onProgress({ kind: "failed", reason: "Lost the connection while scanning." });
+          return;
         }
+        await pause(Math.min(1000 * 2 ** (failures - 1), 8000), controller.signal);
+        if (controller.signal.aborted) return;
       }
-    } catch {
-      // An aborted read is the caller unsubscribing, not a failure.
-      if (!controller.signal.aborted) {
-        onProgress({ kind: "failed", reason: "Lost the connection while scanning." });
+
+      const headers: Record<string, string> = {};
+      if (token) headers.Authorization = `Bearer ${token}`;
+      if (lastId) headers["Last-Event-ID"] = lastId;
+
+      let response: Response;
+      try {
+        response = await fetch(url, { headers, signal: controller.signal, cache: "no-store" });
+      } catch {
+        failures += 1;
+        continue;
       }
+
+      if (!response.ok || !response.body) {
+        // A server error is worth another try (an API restarting answers
+        // 502 or 503 for a moment); anything else will not change.
+        if (response.status >= 500) {
+          failures += 1;
+          continue;
+        }
+        onProgress({
+          kind: "failed",
+          reason: lastId
+            ? "Lost track of the scan. Open it from your scans to see how it ended."
+            : "Could not follow the scan.",
+        });
+        return;
+      }
+
+      const outcome = await follow(response.body, controller.signal, (id, progress) => {
+        if (id) lastId = id;
+        failures = 0;
+        if (progress) onProgress(progress);
+      });
+
+      if (outcome === "finished" || controller.signal.aborted) return;
+      failures += 1;
     }
   })();
 
   return () => controller.abort();
 }
 
-function parseEvent(raw: string): ScanProgress | null {
-  // Heartbeats are comment lines and carry nothing.
-  if (raw.startsWith(":")) return null;
+// Enough to ride out a network change or an API restart, not so many that a
+// scan page keeps trying for minutes after the service has gone.
+const RECONNECT_ATTEMPTS = 5;
 
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+/**
+ * Read one connection's events until the scan ends or the connection does.
+ */
+async function follow(
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+  onEvent: (id: string | null, progress: ScanProgress | null) => void,
+): Promise<"finished" | "dropped"> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return "dropped";
+
+      buffer += decoder.decode(value, { stream: true });
+
+      // Events are separated by a blank line. A chunk can split one in
+      // half, so only whole events are taken and the remainder stays in
+      // the buffer.
+      let boundary = buffer.indexOf("\n\n");
+      while (boundary !== -1) {
+        const raw = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        const { id, progress } = parseEvent(raw);
+        onEvent(id, progress);
+        if (progress && progress.kind !== "stage") return "finished";
+        boundary = buffer.indexOf("\n\n");
+      }
+    }
+  } catch {
+    // An aborted read is the caller unsubscribing, not a failure.
+    return signal.aborted ? "finished" : "dropped";
+  }
+}
+
+function parseEvent(raw: string): { id: string | null; progress: ScanProgress | null } {
+  // Heartbeats are comment lines and carry nothing.
+  if (raw.startsWith(":")) return { id: null, progress: null };
+
+  let id: string | null = null;
   let name = "";
   let data = "";
 
   for (const line of raw.split("\n")) {
-    if (line.startsWith("event:")) name = line.slice(6).trim();
+    if (line.startsWith("id:")) id = line.slice(3).trim();
+    else if (line.startsWith("event:")) name = line.slice(6).trim();
     else if (line.startsWith("data:")) data += line.slice(5).trim();
   }
 
+  return { id, progress: toProgress(name, data) };
+}
+
+function toProgress(name: string, data: string): ScanProgress | null {
   if (!name || !data) return null;
 
   let payload: Record<string, unknown>;

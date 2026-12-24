@@ -183,8 +183,8 @@ daamly/
 │     │  ├─ search/           SearXNG · retail adapters · social adapters
 │     │  ├─ match/            identifiers → lexical → semantic → rerank
 │     │  ├─ reason/           LLM price-difference explainer
-│     │  └─ core/             db, auth, quota, SSE, rate limiting
-│     └─ worker/              Celery tasks, one per pipeline stage
+│     │  ├─ jobs/             scan jobs: progress board, thread or Celery worker
+│     │  └─ core/             db, auth, quota, storage, rate limiting
 ├─ packages/schemas/          JSON Schema → generated TS + Pydantic types
 └─ infra/                     docker-compose: postgres+pgvector, redis,
                               searxng, minio
@@ -210,6 +210,19 @@ cd apps/web && npm install && npm run dev
 ```
 
 The API applies database migrations when it starts. To run them on their own, use `npm run db:migrate`. After changing a model, add a revision with `npm run db:revision -- --rev-id 0002 -m "what changed"`. CI fails if the models and the migrations disagree.
+
+### Running scans on a worker
+
+By default a scan runs on a thread inside the API, which needs nothing else running. To run scans on a separate worker instead, so an API restart doesn't lose them and several API processes can share the work, set these in `.env` and start the worker next to the API:
+
+```bash
+BHAU_REDIS_URL=redis://localhost:6379/0
+BHAU_SCAN_WORKER=true
+
+npm run worker     # Celery; --concurrency sets how many scans run at once
+```
+
+Progress then goes through Redis, so the scan page keeps updating whichever API process it reaches, and picks up where it left off after a dropped connection. Sign-in limits are counted in Redis too. The upload reaches the worker through storage, so a worker on another machine needs `BHAU_STORAGE_BACKEND=s3`.
 
 ### A note on model cost
 

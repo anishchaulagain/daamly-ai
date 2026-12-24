@@ -24,81 +24,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session, sessionmaker
 
 from bhau.core.db import create_db_engine, create_session_factory, migrate
-from bhau.core.ratelimit import MemoryRateLimiter, RateLimiter
+from bhau.core.ratelimit import RateLimiter, build_rate_limiter
 from bhau.core.settings import Settings, get_settings
 from bhau.core.storage import BlobStore, build_blob_store
-from bhau.extract.reader import TextReader
-from bhau.llm.factory import ModelSetup, build_model_setup
-from bhau.llm.pricing import PriceBook
+from bhau.jobs import JobBoard, ScanRunner, build_job_board, build_runner
+from bhau.llm.factory import build_model_setup
 from bhau.observe.logs import configure_logging
-from bhau.observe.recorder import RecordingProvider
 from bhau.observe.tracing import configure_tracing
-from bhau.ocr.engine import PaddleEngine
-from bhau.reason.verdict import VerdictClient
 from bhau.scan.pipeline import ScanPipeline
-from bhau.search.fetch import Fetcher
-from bhau.search.searxng import SearxngClient
-from bhau.search.stage import SearchStage
-from bhau.search.stores.booksmandala import BooksMandalaAdapter
-from bhau.search.stores.neostore import NeoStoreAdapter
-from bhau.vision.client import VisionClient
+from bhau.scan.wiring import build_pipeline
 
-from .progress import JobRegistry
 from .routes import auth, scans
 
 logger = logging.getLogger(__name__)
-
-
-def build_pipeline(
-    settings: Settings,
-    sessions: sessionmaker[Session],
-    models: ModelSetup | None = None,
-    store: BlobStore | None = None,
-) -> ScanPipeline:
-    """Wire the stages into a pipeline.
-
-    OCR is attached. ``PaddleEngine`` loads its models lazily on first use, so
-    constructing one costs nothing at boot -- and without it the capacities
-    printed on a product never reach the query, which leaves matching with no
-    variant to constrain on. A scan for a 16GB machine then rates 8GB
-    listings a 90% match, which is the precise failure Stage 5 exists to
-    prevent.
-    """
-    fetcher = Fetcher()
-
-    search = SearchStage(
-        metasearch=SearxngClient(settings.searxng_url),
-        fetcher=fetcher,
-        adapters=[NeoStoreAdapter(), BooksMandalaAdapter()],
-    )
-
-    models = models or build_model_setup(settings)
-    unavailable = models.problem or "No model provider is configured"
-
-    # Every model call is recorded: a model_calls row with tokens and cost,
-    # a span, and a log line.
-    provider = (
-        RecordingProvider(models.provider, sessions, PriceBook(settings.model_prices))
-        if models.provider is not None
-        else None
-    )
-
-    return ScanPipeline(
-        sessions,
-        vision=VisionClient(provider, models.vision_model, unavailable=unavailable),
-        search=search,
-        ocr_engine=PaddleEngine(),
-        verdict=VerdictClient(provider, models.text_model, unavailable=unavailable)
-        if models.available
-        else None,
-        # Reads PDF quotations, which have no image for the vision model.
-        # Built even without a provider, like the vision client, so a
-        # quotation scan reports the missing setting rather than failing
-        # later as an unidentified product.
-        reader=TextReader(provider, models.text_model, unavailable=unavailable),
-        daily_limit=settings.daily_request_limit,
-        store=store,
-    )
 
 
 @asynccontextmanager
@@ -129,7 +67,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.store = build_blob_store(settings)
 
     if not hasattr(app.state, "jobs"):
-        app.state.jobs = JobRegistry()
+        app.state.jobs = build_job_board(settings)
 
     if not hasattr(app.state, "pipeline"):
         models = build_model_setup(settings)
@@ -145,6 +83,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         else:
             logger.warning("scans will fail at identification: %s", models.problem)
 
+    if not hasattr(app.state, "runner"):
+        app.state.runner = build_runner(
+            settings, app.state.pipeline, app.state.jobs, app.state.store
+        )
+        if settings.scan_worker:
+            logger.info("scans run on the worker; start it with `npm run worker`")
+
     yield
 
     if owns_engine:
@@ -156,7 +101,8 @@ def create_app(
     *,
     sessions: sessionmaker[Session] | None = None,
     pipeline: ScanPipeline | None = None,
-    jobs: JobRegistry | None = None,
+    jobs: JobBoard | None = None,
+    runner: ScanRunner | None = None,
     rate_limiter: RateLimiter | None = None,
     store: BlobStore | None = None,
 ) -> FastAPI:
@@ -186,7 +132,7 @@ def create_app(
     app.state.settings = config
     # Per app, not per module: two apps in one process (tests) must not
     # share counts.
-    app.state.rate_limiter = rate_limiter or MemoryRateLimiter()
+    app.state.rate_limiter = rate_limiter or build_rate_limiter(config)
 
     if sessions is not None:
         app.state.sessions = sessions
@@ -196,6 +142,8 @@ def create_app(
         app.state.jobs = jobs
     if store is not None:
         app.state.store = store
+    if runner is not None:
+        app.state.runner = runner
 
     app.include_router(auth.router)
     app.include_router(scans.router)

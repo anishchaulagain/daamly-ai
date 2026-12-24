@@ -21,7 +21,9 @@ import io
 import uuid
 from typing import Any
 
+import fakeredis
 import pytest
+from bhau.api.app import create_app
 from bhau.core.models import (
     ModelCall,
     ModelCallOutcome,
@@ -39,13 +41,16 @@ from bhau.core.quota import (
     QuotaLedger,
 )
 from bhau.core.scoping import owned_session
+from bhau.core.settings import Settings
 from bhau.core.storage import LocalBlobStore, upload_key
 from bhau.extract.query import ProductQuery
 from bhau.ingest.stage import UnsupportedUploadError
+from bhau.jobs.board import BoardUnavailableError, MemoryJobBoard, RedisJobBoard
 from bhau.reason.verdict import Verdict
 from bhau.scan import serde
 from bhau.scan.pipeline import ScanReport, StageEvent
 from bhau.search.listing import Listing
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy.orm import Session, sessionmaker
@@ -266,6 +271,113 @@ class TestProgress:
 
     def test_an_unknown_job_is_not_found(self, signed_in: TestClient) -> None:
         assert signed_in.get(f"/scans/jobs/{uuid.uuid4()}/events").status_code == 404
+
+    def test_every_event_carries_an_id(self, signed_in: TestClient, pipeline: FakePipeline) -> None:
+        pipeline.events = [StageEvent(Stage.INGEST, StageStatus.SUCCEEDED, "Prepared the image")]
+
+        job_id = upload(signed_in).json()["jobId"]
+        body = signed_in.get(f"/scans/jobs/{job_id}/events").text
+
+        assert "id: 1\nevent: stage" in body
+        assert "id: 2\nevent: done" in body
+
+    def test_a_reconnect_gets_only_what_it_missed(
+        self, signed_in: TestClient, pipeline: FakePipeline
+    ) -> None:
+        """The browser sends back the last id it saw. Starting the story
+        again would repeat steps; missing the end would lose the result."""
+        pipeline.events = [
+            StageEvent(Stage.INGEST, StageStatus.SUCCEEDED, "Prepared the image"),
+            StageEvent(Stage.VISION, StageStatus.SUCCEEDED, "Identified Dell Vostro"),
+        ]
+
+        job_id = upload(signed_in).json()["jobId"]
+        signed_in.get(f"/scans/jobs/{job_id}/events")
+        body = signed_in.get(f"/scans/jobs/{job_id}/events", headers={"Last-Event-ID": "1"}).text
+
+        assert "Prepared the image" not in body
+        assert "Identified Dell Vostro" in body
+        assert "event: done" in body
+        assert "event: open" not in body
+
+
+class TestScansThroughRedis:
+    """The same routes with the job board in Redis, as several API processes
+    and the worker share it."""
+
+    @pytest.fixture
+    def app(
+        self,
+        factory: sessionmaker[Session],
+        pipeline: FakePipeline,
+        settings: Settings,
+        store: LocalBlobStore,
+    ) -> FastAPI:
+        return create_app(
+            settings,
+            sessions=factory,
+            pipeline=pipeline,  # type: ignore[arg-type]
+            jobs=RedisJobBoard(fakeredis.FakeRedis(decode_responses=True)),
+            store=store,
+        )
+
+    def test_a_scan_streams_through_redis(
+        self, signed_in: TestClient, pipeline: FakePipeline
+    ) -> None:
+        pipeline.events = [StageEvent(Stage.INGEST, StageStatus.SUCCEEDED, "Prepared the image")]
+
+        job_id = upload(signed_in).json()["jobId"]
+        body = signed_in.get(f"/scans/jobs/{job_id}/events").text
+
+        assert "Prepared the image" in body
+        assert "event: done" in body
+
+    def test_another_users_progress_is_not_readable(
+        self, client: TestClient, auth_headers: dict[str, str]
+    ) -> None:
+        job_id = client.post(
+            "/scans", headers=auth_headers, files={"file": ("p.jpg", jpeg(), "image/jpeg")}
+        ).json()["jobId"]
+
+        other = seed_user(client, "ram@example.com")
+        response = client.get(
+            f"/scans/jobs/{job_id}/events", headers={"Authorization": f"Bearer {other}"}
+        )
+
+        assert response.status_code == 404
+
+
+class TestWhenScansCannotStart:
+    def test_an_unreachable_board_is_a_503_not_a_crash(
+        self, signed_in: TestClient, app: FastAPI, pipeline: FakePipeline
+    ) -> None:
+        class DownBoard(MemoryJobBoard):
+            def running_for(self, user_id: uuid.UUID) -> int:
+                raise BoardUnavailableError("redis is down")
+
+        app.state.jobs = DownBoard()
+
+        response = upload(signed_in)
+
+        assert response.status_code == 503
+        assert pipeline.calls == []
+
+    def test_a_scan_that_cannot_be_queued_frees_its_slot(
+        self, signed_in: TestClient, app: FastAPI, user_id: uuid.UUID
+    ) -> None:
+        """Storage or the queue being down must not leave a job holding one
+        of the user's scan slots until it ages out."""
+
+        class DownRunner:
+            def submit(self, job: object, data: bytes) -> None:
+                raise ConnectionError("queue is down")
+
+        app.state.runner = DownRunner()
+
+        response = upload(signed_in)
+
+        assert response.status_code == 503
+        assert app.state.jobs.running_for(user_id) == 0
 
 
 class TestReadingScans:

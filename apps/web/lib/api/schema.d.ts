@@ -201,6 +201,9 @@ export interface paths {
          *
          *     SSE rather than a websocket: this is one-way, and a websocket would add a
          *     protocol for the sake of a feature nothing here needs.
+         *
+         *     A client that lost its connection sends the id of the last event it saw
+         *     as ``Last-Event-ID`` and gets only what came after.
          */
         get: operations["scan_events_scans_jobs__job_id__events_get"];
         put?: never;
@@ -891,6 +894,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "last-event-id"?: string | null;
                 authorization?: string | null;
             };
             path: {
