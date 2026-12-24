@@ -7,7 +7,8 @@ FastAPI service carrying the Bhau pipeline: ingest → vision → OCR → metada
 ```
 src/bhau/
 ├─ ingest/        Stage 0 — upload handling, PDF/image routing, fingerprinting
-├─ vision/        Stage 1 — OpenRouter client, runtime model registry
+├─ llm/           Model providers — Anthropic, OpenAI, OpenAI-compatible gateways
+├─ vision/        Stage 1 — product identification from photos
 ├─ ocr/           Stage 2 — PaddleOCR, barcode decoding
 ├─ extract/       Stage 3 — vision + OCR fusion into ProductQuery
 ├─ search/        Stage 4 — SearXNG client, retail and social adapters
@@ -16,7 +17,7 @@ src/bhau/
 └─ core/          Cross-cutting: config, db, auth, quota, rate limiting
 ```
 
-Each stage is independently retryable and persists its own output. A failure in matching must never re-run the vision call — that would burn a request against the free-tier daily cap for no reason.
+Each stage is independently retryable and persists its own output. A failure in matching must never re-run the vision call — that would pay for a model request a second time for no reason.
 
 ## Development
 
