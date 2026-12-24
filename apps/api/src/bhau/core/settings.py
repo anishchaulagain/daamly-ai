@@ -13,6 +13,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .quota import DEFAULT_DAILY_REQUESTS
@@ -97,6 +98,16 @@ class Settings(BaseSettings):
     quotation rarely more; anything far above that is a mistake or an
     attempt to fill the disk."""
 
+    redis_url: str = ""
+    """Redis, for scan progress and sign-in counts that every API process
+    shares, and the queue the scan worker reads. Empty keeps both in this
+    process, which is right for one API process and nothing else."""
+
+    scan_worker: bool = False
+    """Run scans on the Celery worker (``npm run worker``) rather than on a
+    thread in the API. Needs ``redis_url``, and a storage backend the API and
+    the worker can both read: the upload reaches the worker through it."""
+
     trusted_proxies: list[str] = ["127.0.0.1", "::1"]
     """Addresses or networks allowed to say who the client is, through
     X-Forwarded-For. The dashboard's server calls the API on the user's
@@ -107,6 +118,20 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:3000"]
     """The dashboard in development. Production origins come from the
     environment."""
+
+    @model_validator(mode="after")
+    def _worker_needs_its_parts(self) -> Settings:
+        """Refuse a worker setup that cannot work, at start rather than at
+        the first scan, which would otherwise sit queued with nobody able to
+        read its file or report its progress."""
+        if self.scan_worker and not self.redis_url:
+            raise ValueError("BHAU_SCAN_WORKER needs BHAU_REDIS_URL: the queue is in Redis")
+        if self.scan_worker and not self.storage_backend:
+            raise ValueError(
+                "BHAU_SCAN_WORKER needs BHAU_STORAGE_BACKEND: "
+                "the upload reaches the worker through storage"
+            )
+        return self
 
 
 @lru_cache
