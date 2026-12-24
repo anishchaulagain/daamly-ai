@@ -8,7 +8,7 @@ from collections.abc import Callable
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -21,12 +21,14 @@ from bhau.api.schemas import (
     MeResponse,
     ScanResponse,
     ScanSummaryResponse,
+    UsageResponse,
 )
 from bhau.core.models import Scan, Stage, StageResult, User
 from bhau.core.quota import QuotaExceededError, QuotaLedger
 from bhau.extract.query import ProductQuery
 from bhau.ingest.stage import UnsupportedUploadError
 from bhau.match.match import MatchOutcome, match_all
+from bhau.observe.usage import summarise
 from bhau.reason.stats import PriceTable, build_price_table
 from bhau.reason.verdict import Verdict
 from bhau.scan import serde
@@ -215,6 +217,19 @@ def my_allowance(session: DbDep, user_id: UserDep, config: SettingsDep) -> Allow
     """What is left of today's model requests."""
     ledger = QuotaLedger(session, limit=config.daily_request_limit)
     return AllowanceResponse.of(ledger.allowance(user_id))
+
+
+@router.get("/me/usage", response_model=UsageResponse)
+def my_usage(
+    session: DbDep,
+    user_id: UserDep,
+    days: Annotated[int, Query(ge=1, le=90)] = 30,
+) -> UsageResponse:
+    """What the signed-in user's model calls cost, by stage and model.
+
+    The session is scoped, so only this user's calls are read.
+    """
+    return UsageResponse.of(summarise(session, days=days), days)
 
 
 def _stage_rows(session: Session, scan_id: UUID) -> dict[Stage, StageResult]:

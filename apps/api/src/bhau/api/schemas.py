@@ -18,9 +18,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_serializer
 
-from bhau.core.models import Scan, ScanStatus
+from bhau.core.models import ModelCallOutcome, Scan, ScanStatus
 from bhau.core.quota import Allowance
 from bhau.match.match import MatchVerdict
+from bhau.observe.usage import UsageReport
 from bhau.reason.drivers import DriverEvidence, PriceDriver
 from bhau.reason.stats import PricedRow, PriceSummary, PriceTable
 from bhau.reason.verdict import Verdict, row_id
@@ -90,6 +91,99 @@ class MeResponse(Camel):
 
     email: str
     display_name: str | None = None
+
+
+class UsageTotalsResponse(Camel):
+    calls: int
+    failures: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+    unpriced_calls: int
+    """Successful calls left out of ``cost_usd`` because their model has no
+    known price."""
+
+
+class UsageGroupResponse(Camel):
+    """Calls for one stage on one model."""
+
+    stage: str
+    provider: str
+    model: str
+    calls: int
+    failures: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float | None
+    p50_ms: int
+    p95_ms: int
+
+
+class UsageFailureResponse(Camel):
+    at: datetime
+    stage: str
+    model: str
+    outcome: ModelCallOutcome
+    error: str | None
+
+    @field_serializer("at")
+    def _as_utc(self, moment: datetime) -> datetime:
+        return _utc(moment)
+
+
+class UsageResponse(Camel):
+    """The signed-in user's model calls over a period."""
+
+    days: int
+    since: datetime
+    totals: UsageTotalsResponse
+    groups: list[UsageGroupResponse]
+    recent_failures: list[UsageFailureResponse]
+
+    @field_serializer("since")
+    def _as_utc(self, moment: datetime) -> datetime:
+        return _utc(moment)
+
+    @classmethod
+    def of(cls, report: UsageReport, days: int) -> UsageResponse:
+        totals = report.totals
+        return cls(
+            days=days,
+            since=report.since,
+            totals=UsageTotalsResponse(
+                calls=totals.calls,
+                failures=totals.failures,
+                input_tokens=totals.input_tokens,
+                output_tokens=totals.output_tokens,
+                cost_usd=totals.cost_usd,
+                unpriced_calls=totals.unpriced_calls,
+            ),
+            groups=[
+                UsageGroupResponse(
+                    stage=group.stage,
+                    provider=group.provider,
+                    model=group.model,
+                    calls=group.calls,
+                    failures=group.failures,
+                    input_tokens=group.input_tokens,
+                    output_tokens=group.output_tokens,
+                    cost_usd=group.cost_usd,
+                    p50_ms=group.p50_ms,
+                    p95_ms=group.p95_ms,
+                )
+                for group in report.groups
+            ],
+            recent_failures=[
+                UsageFailureResponse(
+                    at=call.created_at,
+                    stage=call.stage,
+                    model=call.model,
+                    outcome=call.outcome,
+                    error=call.error,
+                )
+                for call in report.recent_failures
+            ],
+        )
 
 
 class AllowanceResponse(Camel):

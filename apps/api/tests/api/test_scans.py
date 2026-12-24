@@ -21,7 +21,17 @@ import io
 import uuid
 from typing import Any
 
-from bhau.core.models import Scan, ScanStatus, Stage, StageResult, StageStatus, Upload
+import pytest
+from bhau.core.models import (
+    ModelCall,
+    ModelCallOutcome,
+    Scan,
+    ScanStatus,
+    Stage,
+    StageResult,
+    StageStatus,
+    Upload,
+)
 from bhau.core.quota import (
     DEFAULT_DAILY_REQUESTS,
     REQUESTS_PER_SCAN,
@@ -383,3 +393,47 @@ def test_health_does_not_touch_the_database(client: TestClient) -> None:
     """A health check that fails when Postgres is slow takes the service out
     of rotation exactly when the remaining instances can least afford it."""
     assert client.get("/health").json() == {"status": "ok"}
+
+
+class TestUsage:
+    def test_a_new_account_has_no_usage(self, signed_in: TestClient) -> None:
+        response = signed_in.get("/me/usage")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["days"] == 30
+        assert body["totals"]["calls"] == 0
+        assert body["groups"] == []
+        assert body["recentFailures"] == []
+
+    def test_recorded_calls_are_summarised(
+        self, signed_in: TestClient, factory: sessionmaker[Session], user_id: uuid.UUID
+    ) -> None:
+        with owned_session(factory, user_id) as session:
+            session.add(
+                ModelCall(
+                    stage="vision",
+                    provider="anthropic",
+                    model="claude-opus-5-5",
+                    outcome=ModelCallOutcome.OK,
+                    input_tokens=1_000,
+                    output_tokens=200,
+                    cost_usd=0.008,
+                    latency_ms=1_400,
+                )
+            )
+
+        body = signed_in.get("/me/usage", params={"days": 7}).json()
+
+        assert body["totals"]["calls"] == 1
+        assert body["totals"]["costUsd"] == pytest.approx(0.008)
+        (group,) = body["groups"]
+        assert group["stage"] == "vision"
+        assert group["p50Ms"] == 1_400
+
+    @pytest.mark.parametrize("days", [0, 91])
+    def test_the_period_is_bounded(self, signed_in: TestClient, days: int) -> None:
+        assert signed_in.get("/me/usage", params={"days": days}).status_code == 422
+
+    def test_usage_needs_a_signed_in_user(self, client: TestClient) -> None:
+        assert client.get("/me/usage").status_code == 401

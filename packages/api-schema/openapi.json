@@ -160,6 +160,19 @@
         "title": "MeResponse",
         "type": "object"
       },
+      "ModelCallOutcome": {
+        "description": "How one model request ended. Mirrors the provider error types, so a\nfailure on the usage page says what kind of thing went wrong.",
+        "enum": [
+          "ok",
+          "auth_error",
+          "unavailable",
+          "request_error",
+          "refusal",
+          "output_error"
+        ],
+        "title": "ModelCallOutcome",
+        "type": "string"
+      },
       "PriceDriver": {
         "description": "A stated fact about an offer that moves its price.",
         "enum": [
@@ -538,6 +551,190 @@
           "spreadPct"
         ],
         "title": "SummaryResponse",
+        "type": "object"
+      },
+      "UsageFailureResponse": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ModelCallOutcome"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "stage",
+          "model",
+          "outcome",
+          "error"
+        ],
+        "title": "UsageFailureResponse",
+        "type": "object"
+      },
+      "UsageGroupResponse": {
+        "description": "Calls for one stage on one model.",
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "costUsd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Costusd"
+          },
+          "failures": {
+            "title": "Failures",
+            "type": "integer"
+          },
+          "inputTokens": {
+            "title": "Inputtokens",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "outputTokens": {
+            "title": "Outputtokens",
+            "type": "integer"
+          },
+          "p50Ms": {
+            "title": "P50Ms",
+            "type": "integer"
+          },
+          "p95Ms": {
+            "title": "P95Ms",
+            "type": "integer"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "provider",
+          "model",
+          "calls",
+          "failures",
+          "inputTokens",
+          "outputTokens",
+          "costUsd",
+          "p50Ms",
+          "p95Ms"
+        ],
+        "title": "UsageGroupResponse",
+        "type": "object"
+      },
+      "UsageResponse": {
+        "description": "The signed-in user's model calls over a period.",
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/UsageGroupResponse"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "recentFailures": {
+            "items": {
+              "$ref": "#/components/schemas/UsageFailureResponse"
+            },
+            "title": "Recentfailures",
+            "type": "array"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/UsageTotalsResponse"
+          }
+        },
+        "required": [
+          "days",
+          "since",
+          "totals",
+          "groups",
+          "recentFailures"
+        ],
+        "title": "UsageResponse",
+        "type": "object"
+      },
+      "UsageTotalsResponse": {
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "costUsd": {
+            "title": "Costusd",
+            "type": "number"
+          },
+          "failures": {
+            "title": "Failures",
+            "type": "integer"
+          },
+          "inputTokens": {
+            "title": "Inputtokens",
+            "type": "integer"
+          },
+          "outputTokens": {
+            "title": "Outputtokens",
+            "type": "integer"
+          },
+          "unpricedCalls": {
+            "title": "Unpricedcalls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "failures",
+          "inputTokens",
+          "outputTokens",
+          "costUsd",
+          "unpricedCalls"
+        ],
+        "title": "UsageTotalsResponse",
         "type": "object"
       },
       "ValidationError": {
@@ -924,6 +1121,68 @@
           }
         },
         "summary": "My Allowance",
+        "tags": [
+          "scans"
+        ]
+      }
+    },
+    "/me/usage": {
+      "get": {
+        "description": "What the signed-in user's model calls cost, by stage and model.\n\nThe session is scoped, so only this user's calls are read.",
+        "operationId": "my_usage_me_usage_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Usage",
         "tags": [
           "scans"
         ]

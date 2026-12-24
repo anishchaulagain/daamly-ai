@@ -134,6 +134,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Usage
+         * @description What the signed-in user's model calls cost, by stage and model.
+         *
+         *     The session is scoped, so only this user's calls are read.
+         */
+        get: operations["my_usage_me_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scans": {
         parameters: {
             query?: never;
@@ -300,6 +322,13 @@ export interface components {
             email: string;
         };
         /**
+         * ModelCallOutcome
+         * @description How one model request ended. Mirrors the provider error types, so a
+         *     failure on the usage page says what kind of thing went wrong.
+         * @enum {string}
+         */
+        ModelCallOutcome: "ok" | "auth_error" | "unavailable" | "request_error" | "refusal" | "output_error";
+        /**
          * PriceDriver
          * @description A stated fact about an offer that moves its price.
          * @enum {string}
@@ -433,6 +462,80 @@ export interface components {
             medianNpr: number | null;
             /** Spreadpct */
             spreadPct: number | null;
+        };
+        /** UsageFailureResponse */
+        UsageFailureResponse: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Error */
+            error: string | null;
+            /** Model */
+            model: string;
+            outcome: components["schemas"]["ModelCallOutcome"];
+            /** Stage */
+            stage: string;
+        };
+        /**
+         * UsageGroupResponse
+         * @description Calls for one stage on one model.
+         */
+        UsageGroupResponse: {
+            /** Calls */
+            calls: number;
+            /** Costusd */
+            costUsd: number | null;
+            /** Failures */
+            failures: number;
+            /** Inputtokens */
+            inputTokens: number;
+            /** Model */
+            model: string;
+            /** Outputtokens */
+            outputTokens: number;
+            /** P50Ms */
+            p50Ms: number;
+            /** P95Ms */
+            p95Ms: number;
+            /** Provider */
+            provider: string;
+            /** Stage */
+            stage: string;
+        };
+        /**
+         * UsageResponse
+         * @description The signed-in user's model calls over a period.
+         */
+        UsageResponse: {
+            /** Days */
+            days: number;
+            /** Groups */
+            groups: components["schemas"]["UsageGroupResponse"][];
+            /** Recentfailures */
+            recentFailures: components["schemas"]["UsageFailureResponse"][];
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            totals: components["schemas"]["UsageTotalsResponse"];
+        };
+        /** UsageTotalsResponse */
+        UsageTotalsResponse: {
+            /** Calls */
+            calls: number;
+            /** Costusd */
+            costUsd: number;
+            /** Failures */
+            failures: number;
+            /** Inputtokens */
+            inputTokens: number;
+            /** Outputtokens */
+            outputTokens: number;
+            /** Unpricedcalls */
+            unpricedCalls: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -641,6 +744,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AllowanceResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_usage_me_usage_get: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageResponse"];
                 };
             };
             /** @description Validation Error */
