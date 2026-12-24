@@ -2,6 +2,7 @@ import { CircleAlertIcon, SparklesIcon } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 import { PriceChart } from "@/components/price-chart";
 import { PriceTable } from "@/components/price-table";
+import { RetryScan } from "@/components/retry-scan";
 import { ScanStatus } from "@/components/scan-status";
 import { SiteHeader } from "@/components/site-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -50,7 +51,16 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
           <Alert variant="destructive">
             <CircleAlertIcon />
             <AlertTitle>This scan stopped early</AlertTitle>
-            <AlertDescription>{scan.failureReason}</AlertDescription>
+            <AlertDescription>
+              <p>{scan.failureReason}</p>
+              {scan.canRetry ? (
+                <div className="mt-2">
+                  <RetryScan scanId={scan.id} />
+                </div>
+              ) : (
+                <p>To try again, upload the file in a new scan.</p>
+              )}
+            </AlertDescription>
           </Alert>
         )}
 

@@ -191,6 +191,11 @@ export function startScan(token: string, file: File): Promise<Result<Job>> {
   return request<Job>("/scans", { method: "POST", token, body: form });
 }
 
+/** Try a scan that stopped early again, from the original the API kept. */
+export function retryScan(token: string, id: string): Promise<Result<Job>> {
+  return request<Job>(`/scans/${encodeURIComponent(id)}/retry`, { method: "POST", token });
+}
+
 // --- progress --------------------------------------------------------------
 
 export type StageEvent = {
