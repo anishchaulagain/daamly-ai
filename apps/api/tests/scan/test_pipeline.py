@@ -27,11 +27,11 @@ from bhau.core.quota import REQUESTS_PER_SCAN, QuotaExceededError, QuotaLedger
 from bhau.core.scoping import owned_session
 from bhau.extract.query import ProductQuery
 from bhau.reason.stats import PriceTable
-from bhau.reason.verdict import NoVerdictModelAvailableError, Verdict
+from bhau.reason.verdict import Verdict, VerdictUnavailableError
 from bhau.scan.pipeline import ScanPipeline, StageEvent
 from bhau.search.listing import Listing
 from bhau.search.stage import SearchOutcome
-from bhau.vision.client import NoVisionModelAvailableError, ProductIdentity
+from bhau.vision.client import IdentificationError, ProductIdentity
 from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -57,7 +57,7 @@ class FakeVision:
     def identify(self, image: bytes, mime_type: str = "image/jpeg") -> ProductIdentity:
         self.calls += 1
         if self.fails:
-            raise NoVisionModelAvailableError("every vision model failed")
+            raise IdentificationError("every vision model failed")
         return self.identity
 
 
@@ -82,7 +82,7 @@ class FakeVerdict:
     def explain(self, product: str, table: PriceTable) -> Verdict:
         self.calls += 1
         if self.fails:
-            raise NoVerdictModelAvailableError("every verdict model failed")
+            raise VerdictUnavailableError("every verdict model failed")
         return Verdict(
             recommendation="Buy the cheapest with a warranty.",
             cites=["1"],
@@ -490,7 +490,7 @@ class FakeReader:
     def identify(self, text: str) -> ProductIdentity:
         self.texts.append(text)
         if self.fails:
-            raise NoVisionModelAvailableError("every text model failed")
+            raise IdentificationError("every text model failed")
         return ProductIdentity(
             brand="Dell", product_type="laptop", model_guess="Vostro 15 3520", confidence=0.9
         )

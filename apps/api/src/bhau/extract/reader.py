@@ -20,26 +20,8 @@ a scan still costs at most the two the quota reserves.
 
 from __future__ import annotations
 
-import logging
-from collections.abc import Sequence
-
-import httpx
-from pydantic import ValidationError
-
-from bhau.vision.client import (
-    OPENROUTER_BASE_URL,
-    ModelResolver,
-    ProductIdentity,
-    VisionAuthError,
-    VisionError,
-    _extract_json,
-)
-
-logger = logging.getLogger(__name__)
-
-# Statuses that say "this model will not answer, try another". Same set as
-# the other OpenRouter clients: none of them says anything about the text.
-_FAILOVER_STATUSES = frozenset({402, 404, 408, 429, 500, 502, 503, 504})
+from bhau.llm import LLMProvider, LLMRequest, TextPart
+from bhau.vision.client import IdentificationError, IdentityAnswer, ProductIdentity, read_identity
 
 # How much text is sent. A quotation is a page; a scanned catalogue is not,
 # and the product being quoted is almost always near the top.
@@ -75,107 +57,40 @@ Text:
 """
 
 
-class NoReaderModelAvailableError(VisionError):
-    """Every candidate model refused or failed.
-
-    A ``VisionError`` because to the pipeline it is the same failure:
-    identification did not happen, and there is nothing to search for.
-    """
-
-
-class _ModelRefusedError(Exception):
-    """Internal: this model did not answer, try the next one."""
-
-
 class TextReader:
-    """Identifies a product from text, trying models in preference order."""
+    """Identifies a product from text with the configured text model."""
 
     def __init__(
         self,
-        api_key: str,
-        models: Sequence[str] = (),
-        http: httpx.Client | None = None,
+        provider: LLMProvider | None,
+        model: str = "",
         *,
-        registry: ModelResolver | None = None,
-        timeout: float = 60.0,
+        unavailable: str = "No model provider is configured",
     ) -> None:
-        self._api_key = api_key
-        self._models = list(models)
-        self._registry = registry
-        self._http = http or httpx.Client(base_url=OPENROUTER_BASE_URL, timeout=timeout)
+        self._provider = provider
+        self._model = model
+        self._unavailable = unavailable
 
     def identify(self, text: str) -> ProductIdentity:
         """Read the main product out of a block of text.
 
         Raises:
-            NoReaderModelAvailableError: no key, no models, empty text, or
-                every model failed.
+            IdentificationError: no provider, no text, or no usable answer.
             VisionAuthError: the key was rejected.
         """
         if not text or not text.strip():
-            raise NoReaderModelAvailableError("There is no text to read the product from")
+            raise IdentificationError("There is no text to read the product from")
 
-        if not self._api_key:
-            raise NoReaderModelAvailableError(
-                "No OpenRouter API key is configured, so the quotation cannot be read"
-            )
+        if self._provider is None:
+            raise IdentificationError(self._unavailable)
 
-        models = self._registry.models() if self._registry is not None else list(self._models)
-        if not models:
-            raise NoReaderModelAvailableError("No text models are configured")
-
-        prompt = _PROMPT.format(text=text.strip()[:MAX_TEXT_CHARS])
-        failures: list[str] = []
-
-        for model in models:
-            try:
-                identity = self._ask(model, prompt)
-            except _ModelRefusedError as refusal:
-                logger.info("reader model %s unavailable: %s", model, refusal)
-                failures.append(f"{model} ({refusal})")
-                continue
-
-            identity.model_used = model
-            return identity
-
-        raise NoReaderModelAvailableError("Every text model failed: " + "; ".join(failures))
-
-    def _ask(self, model: str, prompt: str) -> ProductIdentity:
-        try:
-            response = self._http.post(
-                "/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {self._api_key}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": model,
-                    "messages": [{"role": "user", "content": prompt}],
-                    "response_format": {"type": "json_object"},
-                    # Extraction, not composition: the answer is in the text.
-                    "temperature": 0,
-                },
-            )
-        except httpx.HTTPError as exc:
-            raise _ModelRefusedError(f"transport error: {exc}") from exc
-
-        if response.status_code in (401, 403):
-            raise VisionAuthError(f"OpenRouter rejected the API key (HTTP {response.status_code})")
-
-        if response.status_code in _FAILOVER_STATUSES or response.status_code >= 400:
-            # A 400 is failed over here rather than raised, unlike the vision
-            # client: a text model rejecting a request is far more often a
-            # model-specific quirk (no json mode, context limit) than a
-            # malformed request every model would refuse.
-            raise _ModelRefusedError(f"HTTP {response.status_code}")
-
-        try:
-            content = response.json()["choices"][0]["message"]["content"]
-            identity = ProductIdentity.model_validate(_extract_json(content))
-        except (KeyError, IndexError, TypeError, ValueError, ValidationError) as exc:
-            raise _ModelRefusedError(f"unparseable answer: {exc}") from exc
-
-        return _without_repeated_brand(identity)
+        request = LLMRequest(
+            model=self._model,
+            prompt=[TextPart(_PROMPT.format(text=text.strip()[:MAX_TEXT_CHARS]))],
+            schema=IdentityAnswer,
+            purpose="reader",
+        )
+        return _without_repeated_brand(read_identity(self._provider, request))
 
 
 def _without_repeated_brand(identity: ProductIdentity) -> ProductIdentity:

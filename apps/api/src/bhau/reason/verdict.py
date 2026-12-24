@@ -16,8 +16,8 @@ listing that is not in the table is dropped rather than shown. This is the
 difference between a verdict grounded in the comparison and one that sounds
 like it is.
 
-**A failure is silence, not a guess.** Every model may be rate-limited, out of
-credit or withdrawn on any given day, and the table is useful on its own. The
+**A failure is silence, not a guess.** A provider can be rate limited, out of
+credit or down on any given day, and the table is useful on its own. The
 scan degrades to the numbers rather than failing, and says the explanation is
 missing rather than inventing one.
 """
@@ -27,25 +27,16 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import re
-from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Protocol
 
-import httpx
 from pydantic import BaseModel, Field, ValidationError
+
+from bhau.llm import LLMAuthError, LLMError, LLMProvider, LLMRequest, TextPart
+from bhau.llm.schema import parse_json
 
 from .stats import PricedRow, PriceTable
 
 logger = logging.getLogger(__name__)
-
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-
-# Same failover set as the vision stage: none of these say anything about the
-# question asked, so another model may well answer it.
-_FAILOVER_STATUSES = frozenset({402, 404, 408, 429, 500, 502, 503, 504})
-
-_JSON_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
 
 _SYSTEM = """\
 You advise Nepali shoppers on which listing to buy. You are given a price \
@@ -85,35 +76,30 @@ Respond with ONLY a JSON object, no prose and no code fences:
 """
 
 
-class ModelResolver(Protocol):
-    """Anything that can name the models worth trying, best first."""
-
-    def models(self, *, force_refresh: bool = False) -> list[str]: ...
-
-
 class VerdictError(Exception):
-    """Base class for verdict stage failures."""
-
-
-class NoVerdictModelAvailableError(VerdictError):
-    """Every candidate model refused or failed.
+    """Base class for verdict stage failures.
 
     Deliberately not fatal to a scan: the caller is expected to show the table
     without an explanation rather than show nothing.
     """
 
 
+class VerdictUnavailableError(VerdictError):
+    """No usable explanation: no provider, a failed request, or an answer
+    that could not be read."""
+
+
 class VerdictAuthError(VerdictError):
-    """The API key was rejected.
-
-    Raised immediately rather than failing over -- every model shares the one
-    credential, so trying them all reports 'everything failed' when the fault
-    is a single environment variable.
-    """
+    """The provider rejected the API key."""
 
 
-class _ModelRefusedError(Exception):
-    """Internal: this model did not answer, try the next one."""
+class VerdictAnswer(BaseModel):
+    """The shape requested from the model; every key required."""
+
+    recommendation: str
+    cites: list[str]
+    spread_explanation: str
+    caveats: list[str]
 
 
 class _RawVerdict(BaseModel):
@@ -248,128 +234,63 @@ def build_prompt(product: str, table: PriceTable) -> str:
     )
 
 
-def _extract_json(content: str) -> dict[str, object]:
-    """Pull a JSON object out of a model's reply.
-
-    Models wrap JSON in markdown fences whatever the prompt asks, and
-    stripping them is cheaper than spending another request from the daily
-    allowance on a second model.
-    """
-    fenced = _JSON_FENCE.search(content)
-    if fenced:
-        content = fenced.group(1)
-
-    parsed = json.loads(content)
-    if not isinstance(parsed, dict):
-        raise ValueError(f"expected a JSON object, got {type(parsed).__name__}")
-    return parsed
-
-
 class VerdictClient:
-    """Explains a computed price table, in preference order across models."""
+    """Explains a computed price table with the configured text model."""
 
     def __init__(
         self,
-        api_key: str,
-        models: Sequence[str] = (),
-        http: httpx.Client | None = None,
+        provider: LLMProvider | None,
+        model: str = "",
         *,
-        registry: ModelResolver | None = None,
-        timeout: float = 60.0,
+        unavailable: str = "No model provider is configured",
     ) -> None:
-        """
-        ``registry`` resolves the model list at call time instead of freezing
-        it here. Free model IDs churn -- one of the two this previously
-        hardcoded stopped existing and every request to it returned 400 -- so
-        a list fixed at construction goes stale inside a running process.
-        """
-        self._api_key = api_key
-        self._models = list(models)
-        self._registry = registry
-        self._http = http or httpx.Client(base_url=OPENROUTER_BASE_URL, timeout=timeout)
+        self._provider = provider
+        self._model = model
+        self._unavailable = unavailable
 
     def explain(self, product: str, table: PriceTable) -> Verdict:
         """Recommend one of the priced listings and explain the spread.
 
         Raises:
-            NoVerdictModelAvailableError: no model produced a usable answer.
-                The caller should show the table without an explanation.
+            VerdictUnavailableError: no usable answer. The caller should show
+                the table without an explanation.
+            VerdictAuthError: the key was rejected.
         """
         if not table.has_prices:
-            # Nothing to recommend between. Asking anyway spends a request
-            # from a 50-a-day allowance to be told there is no best price.
+            # Nothing to recommend between. Asking anyway pays for a request
+            # to be told there is no best price.
             logger.info("no priced listings; skipping the verdict call")
             return Verdict()
 
-        models = self._candidates()
+        if self._provider is None:
+            raise VerdictUnavailableError(self._unavailable)
 
-        if not self._api_key:
-            raise NoVerdictModelAvailableError(
-                "No OpenRouter API key is configured, so the prices cannot be explained"
-            )
+        request = LLMRequest(
+            model=self._model,
+            system=_SYSTEM,
+            prompt=[TextPart(build_prompt(product, table))],
+            schema=VerdictAnswer,
+            purpose="verdict",
+        )
 
-        if not models:
-            raise NoVerdictModelAvailableError("No verdict models are configured")
+        try:
+            result = self._provider.complete(request)
+        except LLMAuthError as exc:
+            raise VerdictAuthError(str(exc)) from exc
+        except LLMError as exc:
+            raise VerdictUnavailableError(str(exc)) from exc
 
-        prompt = build_prompt(product, table)
+        try:
+            raw = _RawVerdict.model_validate(parse_json(result.text))
+        except LLMError as exc:
+            raise VerdictUnavailableError(str(exc)) from exc
+        except ValidationError as exc:
+            raise VerdictUnavailableError(
+                f"{result.model} answered in an unexpected shape"
+            ) from exc
+
         known = {row_id(row) for row in table.rows + table.used_rows}
-        failures: list[str] = []
-
-        for model in models:
-            try:
-                raw = self._ask(model, prompt)
-            except _ModelRefusedError as refusal:
-                logger.info("verdict model %s unavailable: %s", model, refusal)
-                failures.append(f"{model} ({refusal})")
-                continue
-
-            return _ground(raw, known, model)
-
-        raise NoVerdictModelAvailableError("Every verdict model failed: " + "; ".join(failures))
-
-    def _candidates(self) -> list[str]:
-        """The models to try. Resolved per call when a registry is given."""
-        return self._registry.models() if self._registry is not None else list(self._models)
-
-    def _ask(self, model: str, prompt: str) -> _RawVerdict:
-        try:
-            response = self._http.post(
-                "/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {self._api_key}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": model,
-                    "messages": [
-                        {"role": "system", "content": _SYSTEM},
-                        {"role": "user", "content": prompt},
-                    ],
-                    # Asked for, never relied upon: support is uneven across
-                    # free models, so the reply is parsed defensively anyway.
-                    "response_format": {"type": "json_object"},
-                    # The table is the creative input; the prose should stay
-                    # close to it.
-                    "temperature": 0.2,
-                },
-            )
-        except httpx.HTTPError as exc:
-            raise _ModelRefusedError(f"transport error: {exc}") from exc
-
-        if response.status_code in (401, 403):
-            raise VerdictAuthError(f"OpenRouter rejected the API key (HTTP {response.status_code})")
-
-        if response.status_code in _FAILOVER_STATUSES:
-            raise _ModelRefusedError(f"HTTP {response.status_code}")
-
-        if response.status_code >= 400:
-            raise _ModelRefusedError(f"HTTP {response.status_code}: {response.text[:200]}")
-
-        try:
-            content = response.json()["choices"][0]["message"]["content"]
-            return _RawVerdict.model_validate(_extract_json(content))
-        except (KeyError, IndexError, TypeError, ValueError, ValidationError) as exc:
-            raise _ModelRefusedError(f"unparseable answer: {exc}") from exc
+        return _ground(raw, known, result.model)
 
 
 def _ground(raw: _RawVerdict, known: set[str], model: str) -> Verdict:

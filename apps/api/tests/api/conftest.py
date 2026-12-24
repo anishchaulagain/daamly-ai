@@ -72,7 +72,6 @@ def pipeline() -> FakePipeline:
 def settings() -> Settings:
     return Settings(
         database_url="sqlite://",
-        openrouter_api_key="test-key",
         max_upload_bytes=1024 * 1024,
     )
 

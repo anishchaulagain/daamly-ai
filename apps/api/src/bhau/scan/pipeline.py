@@ -41,7 +41,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from bhau.core.cache import CacheHit, find_cached_scan
 from bhau.core.models import Scan, ScanStatus, Stage, StageResult, StageStatus, Upload
-from bhau.core.quota import FREE_TIER_DAILY_REQUESTS, REQUESTS_PER_SCAN, QuotaLedger
+from bhau.core.quota import DEFAULT_DAILY_REQUESTS, REQUESTS_PER_SCAN, QuotaLedger
 from bhau.core.scoping import owned_session
 from bhau.extract.fuse import fuse
 from bhau.extract.query import ProductQuery
@@ -143,7 +143,7 @@ class ScanPipeline:
         ocr_engine: OcrEngine | None = None,
         verdict: VerdictStage | None = None,
         reader: TextReaderStage | None = None,
-        daily_limit: int = FREE_TIER_DAILY_REQUESTS,
+        daily_limit: int = DEFAULT_DAILY_REQUESTS,
     ) -> None:
         self._factory = factory
         self._vision = vision
@@ -547,7 +547,7 @@ class ScanPipeline:
 
         Never fatal. The table is the product; the explanation is a help on
         top of it, and showing the numbers without prose beats failing a scan
-        because a free model was rate-limited.
+        because the model provider was rate limited.
         """
         cached = self._reuse(session, scan, Stage.REASON, serde.verdict_from_payload)
         if cached is not None:

@@ -14,12 +14,13 @@ when nothing answers.
 from __future__ import annotations
 
 import json
-from typing import Any
 
-import httpx
 import pytest
-from bhau.extract.reader import MAX_TEXT_CHARS, NoReaderModelAvailableError, TextReader
-from bhau.vision.client import VisionAuthError, VisionError
+from bhau.extract.reader import MAX_TEXT_CHARS, TextReader
+from bhau.llm import LLMAuthError, LLMUnavailableError, TextPart
+from bhau.vision.client import IdentificationError, IdentityAnswer, VisionAuthError, VisionError
+
+from ..fakes import FakeProvider, prompt_text
 
 QUOTATION = """KATHMANDU COMPUTER CENTRE
 New Road, Kathmandu | PAN 601234567
@@ -41,135 +42,80 @@ ANSWER = {
 }
 
 
-def _completion(payload: dict[str, Any] | str) -> dict[str, Any]:
-    content = payload if isinstance(payload, str) else json.dumps(payload)
-    return {"choices": [{"message": {"role": "assistant", "content": content}}]}
-
-
-def _reader(handler: Any, models: list[str] | None = None, key: str = "test-key") -> TextReader:
-    return TextReader(
-        api_key=key,
-        models=["model-a:free", "model-b:free"] if models is None else models,
-        http=httpx.Client(transport=httpx.MockTransport(handler), base_url="https://x/api/v1"),
-    )
+def _reader(provider: FakeProvider, model: str = "text-model") -> TextReader:
+    return TextReader(provider, model)
 
 
 class TestReading:
     def test_a_quotation_yields_a_brand_and_model(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(200, json=_completion(ANSWER))
-
-        identity = _reader(handler).identify(QUOTATION)
+        identity = _reader(FakeProvider(ANSWER, model="text-model")).identify(QUOTATION)
 
         assert identity.brand == "Dell"
         assert identity.model_guess == "Vostro 15 3520"
-        assert identity.model_used == "model-a:free"
+        assert identity.model_used == "text-model"
 
     def test_the_text_reaches_the_model(self) -> None:
-        sent: dict[str, Any] = {}
+        provider = FakeProvider(ANSWER)
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            sent.update(json.loads(request.content))
-            return httpx.Response(200, json=_completion(ANSWER))
+        _reader(provider, model="claude-opus-5-5").identify(QUOTATION)
 
-        _reader(handler).identify(QUOTATION)
-
-        prompt = sent["messages"][0]["content"]
-        assert "Dell Vostro 15 3520" in prompt
-        assert sent["temperature"] == 0
+        assert "Dell Vostro 15 3520" in prompt_text(provider.last)
+        assert all(isinstance(part, TextPart) for part in provider.last.prompt)
+        assert provider.last.model == "claude-opus-5-5"
+        assert provider.last.schema is IdentityAnswer
+        assert provider.last.purpose == "reader"
 
     def test_long_text_is_trimmed_before_sending(self) -> None:
         """A quotation is a page. A scanned catalogue is not, and sending
-        all of it spends context on everything but the product."""
-        sent: dict[str, Any] = {}
+        all of it pays for context spent on everything but the product."""
+        provider = FakeProvider(ANSWER)
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            sent.update(json.loads(request.content))
-            return httpx.Response(200, json=_completion(ANSWER))
+        _reader(provider).identify("x" * (MAX_TEXT_CHARS * 3))
 
-        _reader(handler).identify("x" * (MAX_TEXT_CHARS * 3))
-
-        assert sent["messages"][0]["content"].count("x") <= MAX_TEXT_CHARS + 50
+        assert prompt_text(provider.last).count("x") <= MAX_TEXT_CHARS + 50
 
     def test_a_brand_repeated_in_the_model_is_removed(self) -> None:
         """Models put the brand in model_guess about half the time, whatever
         the prompt says. Left in, every name on screen read "Dell Dell"."""
         repeated = dict(ANSWER, model_guess="Dell Vostro 15 3520")
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(200, json=_completion(repeated))
-
-        assert _reader(handler).identify(QUOTATION).model_guess == "Vostro 15 3520"
+        assert _reader(FakeProvider(repeated)).identify(QUOTATION).model_guess == "Vostro 15 3520"
 
     def test_a_fenced_answer_is_still_read(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(200, json=_completion(f"```json\n{json.dumps(ANSWER)}\n```"))
+        fenced = f"```json\n{json.dumps(ANSWER)}\n```"
 
-        assert _reader(handler).identify(QUOTATION).brand == "Dell"
+        assert _reader(FakeProvider(fenced)).identify(QUOTATION).brand == "Dell"
 
 
-class TestFailover:
-    def test_a_busy_model_falls_through_to_the_next(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            if json.loads(request.content)["model"] == "model-a:free":
-                return httpx.Response(429)
-            return httpx.Response(200, json=_completion(ANSWER))
-
-        assert _reader(handler).identify(QUOTATION).model_used == "model-b:free"
-
-    def test_a_model_rejecting_the_request_falls_through_too(self) -> None:
-        """Seen live: a free model id that had stopped existing returned
-        400. One model's quirk should cost one attempt, not the scan."""
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            if json.loads(request.content)["model"] == "model-a:free":
-                return httpx.Response(400, json={"error": "not a valid model ID"})
-            return httpx.Response(200, json=_completion(ANSWER))
-
-        assert _reader(handler).identify(QUOTATION).model_used == "model-b:free"
-
-    def test_prose_instead_of_json_falls_through(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            if json.loads(request.content)["model"] == "model-a:free":
-                return httpx.Response(200, json=_completion("It looks like a laptop!"))
-            return httpx.Response(200, json=_completion(ANSWER))
-
-        assert _reader(handler).identify(QUOTATION).model_used == "model-b:free"
-
-    def test_every_model_failing_raises_an_identification_error(self) -> None:
+class TestFailures:
+    def test_a_provider_failure_is_an_identification_error(self) -> None:
         """A VisionError, so the pipeline stops the scan exactly as it does
         when a photo cannot be identified."""
+        provider = FakeProvider(LLMUnavailableError("Anthropic is rate limiting requests"))
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(429)
+        with pytest.raises(VisionError, match="rate limiting"):
+            _reader(provider).identify(QUOTATION)
 
-        with pytest.raises(VisionError):
-            _reader(handler).identify(QUOTATION)
-
-    def test_a_rejected_key_fails_immediately(self) -> None:
-        attempts: list[str] = []
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            attempts.append(json.loads(request.content)["model"])
-            return httpx.Response(401)
-
+    def test_a_rejected_key_is_reported_as_a_key_problem(self) -> None:
         with pytest.raises(VisionAuthError):
-            _reader(handler).identify(QUOTATION)
+            _reader(FakeProvider(LLMAuthError("rejected the API key"))).identify(QUOTATION)
 
-        assert len(attempts) == 1
+    def test_prose_instead_of_json_is_an_identification_error(self) -> None:
+        with pytest.raises(IdentificationError):
+            _reader(FakeProvider("It looks like a laptop!")).identify(QUOTATION)
 
 
 class TestRefusingEarly:
-    def test_no_key_says_so_without_a_request(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            raise AssertionError("no request should be made without a key")
+    def test_no_provider_says_which_setting_is_missing(self) -> None:
+        reader = TextReader(None, unavailable="Set BHAU_LLM_PROVIDER")
 
-        with pytest.raises(NoReaderModelAvailableError, match="API key"):
-            _reader(handler, key="").identify(QUOTATION)
+        with pytest.raises(IdentificationError, match="BHAU_LLM_PROVIDER"):
+            reader.identify(QUOTATION)
 
     def test_empty_text_is_refused_without_a_request(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            raise AssertionError("no request should be made for empty text")
+        provider = FakeProvider()
 
-        with pytest.raises(NoReaderModelAvailableError):
-            _reader(handler).identify("   \n  ")
+        with pytest.raises(IdentificationError):
+            _reader(provider).identify("   \n  ")
+
+        assert provider.requests == []

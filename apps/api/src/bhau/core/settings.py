@@ -1,20 +1,21 @@
 """Configuration, read from the environment.
 
 Every value has a default that works on a laptop and none that works in
-production by accident. The database points at a local Postgres, the model
-key is empty, and an empty key is treated as "no model available" rather than
-as a key -- so a misconfigured deploy degrades to a service that cannot
-identify products, instead of one that fails every request with a confusing
-401 from somebody else's API.
+production by accident. The database points at a local Postgres and no model
+provider is set. A missing provider means "no model available", so a
+misconfigured deploy degrades to a service that says it cannot identify
+products, instead of one that fails every request with a confusing 401 from
+somebody else's API.
 """
 
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from .quota import FREE_TIER_DAILY_REQUESTS
+from .quota import DEFAULT_DAILY_REQUESTS
 
 
 class Settings(BaseSettings):
@@ -29,16 +30,34 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://bhau:bhau@localhost:5432/bhau"
 
-    openrouter_api_key: str = ""
-    """Empty means the vision and verdict stages are unavailable, which the
-    pipeline already handles -- the scan fails at identification with a
-    sentence saying so, rather than at an opaque HTTP error."""
+    llm_provider: Literal["", "anthropic", "openai", "gateway"] = ""
+    """Who answers model requests. Empty means none: scans fail at
+    identification with a sentence naming the missing setting, rather than
+    at an opaque HTTP error."""
+
+    llm_api_key: str = ""
+
+    llm_base_url: str = ""
+    """Required for ``gateway`` (OpenRouter, LiteLLM, Vercel AI Gateway,
+    Cloudflare AI Gateway...). Optional for the others, for a proxy."""
+
+    vision_model: str = ""
+    """The model that identifies products in photos. Anthropic defaults to
+    Claude Opus 5.5; OpenAI and gateways have no default and must name one."""
+
+    text_model: str = ""
+    """The model that reads quotations and explains prices. Same defaults."""
+
+    llm_effort: Literal["", "low", "medium", "high", "xhigh", "max"] = "low"
+    """Anthropic only. Empty omits it, for older models that reject it."""
+
+    llm_timeout_seconds: float = 60.0
 
     searxng_url: str = "http://localhost:8080"
 
-    daily_request_limit: int = FREE_TIER_DAILY_REQUESTS
-    """Raise to 1000 once $10 of lifetime credit has been bought. Per user,
-    not per key."""
+    daily_request_limit: int = DEFAULT_DAILY_REQUESTS
+    """Model requests one user may spend a day. A guard against abuse and
+    runaway cost, counted per user rather than per key."""
 
     max_upload_bytes: int = 15 * 1024 * 1024
     """Refused before the body is read. A phone photo is 2-5MB and a PDF
@@ -48,10 +67,6 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:3000"]
     """The dashboard in development. Production origins come from the
     environment."""
-
-    @property
-    def models_available(self) -> bool:
-        return bool(self.openrouter_api_key)
 
 
 @lru_cache

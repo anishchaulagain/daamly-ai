@@ -5,8 +5,8 @@ back, and what happens when nothing comes back at all.
 
 The table is already computed and already correct. The only ways this stage
 can damage it are by feeding the model something it should not reason about,
-by repeating a claim the model made up, or by failing the whole scan when a
-free model is rate-limited. All three are tested here.
+by repeating a claim the model made up, or by failing the whole scan when
+the provider is unavailable. All three are tested here.
 
 What this misses: whether the advice is any good. No test can assert that a
 recommendation is wise -- only that it refers to listings that exist and
@@ -18,18 +18,21 @@ from __future__ import annotations
 import json
 from typing import Any
 
-import httpx
 import pytest
+from bhau.llm import LLMAuthError, LLMUnavailableError
 from bhau.match.match import Match, MatchOutcome, MatchVerdict
 from bhau.reason.stats import PriceTable, build_price_table
 from bhau.reason.verdict import (
-    NoVerdictModelAvailableError,
+    VerdictAnswer,
     VerdictAuthError,
     VerdictClient,
+    VerdictUnavailableError,
     build_prompt,
     row_id,
 )
 from bhau.search.listing import Condition, Listing
+
+from ..fakes import FakeProvider, prompt_text
 
 
 def ids() -> list[str]:
@@ -52,20 +55,8 @@ def verdict_json(cites: list[str] | None = None) -> dict[str, Any]:
     }
 
 
-def _completion(payload: dict[str, Any] | str) -> dict[str, Any]:
-    content = payload if isinstance(payload, str) else json.dumps(payload)
-    return {"id": "gen-test", "choices": [{"message": {"role": "assistant", "content": content}}]}
-
-
-def _client(handler: Any, models: list[str] | None = None) -> VerdictClient:
-    transport = httpx.MockTransport(handler)
-    # `models is None` rather than a falsy check: an explicitly empty list is
-    # a case under test, not a request for the default.
-    return VerdictClient(
-        api_key="test-key",
-        models=["model-a:free", "model-b:free"] if models is None else models,
-        http=httpx.Client(transport=transport, base_url="https://openrouter.ai/api/v1"),
-    )
+def _client(provider: FakeProvider, model: str = "text-model") -> VerdictClient:
+    return VerdictClient(provider, model)
 
 
 def match(price: int, slug: str, title: str, **overrides: object) -> Match:
@@ -133,24 +124,18 @@ class TestWhatReachesTheModel:
 
 class TestGrounding:
     def test_a_verdict_citing_real_listings_is_grounded(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(200, json=_completion(verdict_json()))
-
-        verdict = _client(handler).explain("iPhone 15 Pro", table())
+        verdict = _client(FakeProvider(verdict_json())).explain("iPhone 15 Pro", table())
 
         assert verdict.is_grounded
         assert set(verdict.cites) == set(ids())
-        assert verdict.model_used == "model-a:free"
+        assert verdict.model_used == "fake-model"
 
     def test_an_invented_listing_is_stripped_and_recorded(self) -> None:
         """A model naming a listing that does not exist has stopped
         describing the comparison and started composing one."""
         invented = verdict_json(cites=[ids()[0], "daraz-999"])
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(200, json=_completion(invented))
-
-        verdict = _client(handler).explain("iPhone 15 Pro", table())
+        verdict = _client(FakeProvider(invented)).explain("iPhone 15 Pro", table())
 
         assert verdict.cites == [ids()[0]]
         assert verdict.dropped_citations == ["daraz-999"]
@@ -160,10 +145,7 @@ class TestGrounding:
         referred to something imaginary."""
         invented = verdict_json(cites=["daraz-999"])
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(200, json=_completion(invented))
-
-        verdict = _client(handler).explain("iPhone 15 Pro", table())
+        verdict = _client(FakeProvider(invented)).explain("iPhone 15 Pro", table())
 
         assert not verdict.is_grounded
 
@@ -172,120 +154,65 @@ class TestGrounding:
         model talking around the question."""
         vague = verdict_json(cites=[])
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(200, json=_completion(vague))
-
-        verdict = _client(handler).explain("iPhone 15 Pro", table())
+        verdict = _client(FakeProvider(vague)).explain("iPhone 15 Pro", table())
 
         assert not verdict.is_grounded
 
 
-class TestFailover:
-    def test_a_rate_limited_model_falls_through_to_the_next(self) -> None:
-        """429 is an ordinary Tuesday on the free tier. It says nothing about
-        the question, so another model may well answer it."""
-        seen: list[str] = []
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            model = json.loads(request.content)["model"]
-            seen.append(model)
-            if model == "model-a:free":
-                return httpx.Response(429, json={"error": "rate limited"})
-            return httpx.Response(200, json=_completion(verdict_json()))
-
-        verdict = _client(handler).explain("iPhone 15 Pro", table())
-
-        assert seen == ["model-a:free", "model-b:free"]
-        assert verdict.model_used == "model-b:free"
-
-    def test_prose_instead_of_json_falls_through(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            model = json.loads(request.content)["model"]
-            if model == "model-a:free":
-                return httpx.Response(200, json=_completion("Well, it depends on your budget!"))
-            return httpx.Response(200, json=_completion(verdict_json()))
-
-        verdict = _client(handler).explain("iPhone 15 Pro", table())
-
-        assert verdict.model_used == "model-b:free"
-
-    def test_json_in_a_markdown_fence_is_still_read(self) -> None:
-        """Models fence their JSON whatever the prompt asks. Stripping the
-        fence is cheaper than spending another of 50 daily requests."""
-        fenced = f"```json\n{json.dumps(verdict_json())}\n```"
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(200, json=_completion(fenced))
-
-        verdict = _client(handler).explain("iPhone 15 Pro", table())
-
-        assert verdict.is_grounded
-
-    def test_every_model_failing_raises_rather_than_inventing(self) -> None:
+class TestFailures:
+    def test_prose_instead_of_json_raises_rather_than_inventing(self) -> None:
         """The caller shows the table without an explanation. Silence is a
         safe degradation; a guessed verdict is not."""
+        with pytest.raises(VerdictUnavailableError):
+            _client(FakeProvider("Well, it depends on your budget!")).explain("iPhone", table())
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(429, json={"error": "rate limited"})
+    def test_json_in_a_markdown_fence_is_still_read(self) -> None:
+        fenced = f"```json\n{json.dumps(verdict_json())}\n```"
 
-        with pytest.raises(NoVerdictModelAvailableError):
-            _client(handler).explain("iPhone 15 Pro", table())
+        assert _client(FakeProvider(fenced)).explain("iPhone 15 Pro", table()).is_grounded
 
-    def test_a_rejected_key_fails_immediately(self) -> None:
-        """Every model shares the one credential, so trying them all reports
-        'everything failed' when the fault is a single wrong variable."""
-        attempts: list[str] = []
+    def test_an_unavailable_provider_raises_rather_than_inventing(self) -> None:
+        provider = FakeProvider(LLMUnavailableError("Anthropic is rate limiting requests"))
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            attempts.append(json.loads(request.content)["model"])
-            return httpx.Response(401, json={"error": "invalid key"})
+        with pytest.raises(VerdictUnavailableError, match="rate limiting"):
+            _client(provider).explain("iPhone 15 Pro", table())
 
+    def test_a_rejected_key_is_reported_as_a_key_problem(self) -> None:
         with pytest.raises(VerdictAuthError):
-            _client(handler).explain("iPhone 15 Pro", table())
+            _client(FakeProvider(LLMAuthError("rejected the API key"))).explain("iPhone", table())
 
-        assert len(attempts) == 1
+    def test_no_provider_says_which_setting_is_missing(self) -> None:
+        client = VerdictClient(None, unavailable="Set BHAU_LLM_PROVIDER")
+
+        with pytest.raises(VerdictUnavailableError, match="BHAU_LLM_PROVIDER"):
+            client.explain("iPhone 15 Pro", table())
 
 
 class TestSpendingRequests:
     def test_a_table_with_no_prices_does_not_call_a_model(self) -> None:
-        """Spending one of 50 daily requests to be told there is no best
-        price is the kind of waste the whole caching strategy exists to
-        avoid."""
-        called = False
+        """Paying for a request to be told there is no best price is the kind
+        of waste the whole caching strategy exists to avoid."""
+        provider = FakeProvider()
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            nonlocal called
-            called = True
-            return httpx.Response(200, json=_completion(verdict_json()))
+        verdict = _client(provider).explain("iPhone 15 Pro", build_price_table(MatchOutcome()))
 
-        verdict = _client(handler).explain("iPhone 15 Pro", build_price_table(MatchOutcome()))
-
-        assert not called
+        assert provider.requests == []
         assert not verdict.is_grounded
-
-    def test_no_configured_models_is_an_error_not_a_silent_pass(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(200, json=_completion(verdict_json()))
-
-        with pytest.raises(NoVerdictModelAvailableError):
-            _client(handler, models=[]).explain("iPhone 15 Pro", table())
 
 
 class TestRequestShape:
     def test_the_table_is_sent_as_the_user_message_under_a_system_rule(self) -> None:
-        captured: dict[str, Any] = {}
+        provider = FakeProvider(verdict_json())
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            captured.update(json.loads(request.content))
-            return httpx.Response(200, json=_completion(verdict_json()))
+        _client(provider, model="claude-opus-5-5").explain("iPhone 15 Pro", table())
 
-        _client(handler).explain("iPhone 15 Pro", table())
-
-        system, user = captured["messages"]
-        assert system["role"] == "system"
-        assert "Never state a price" in system["content"]
-        assert user["role"] == "user"
-        assert "iPhone 15 Pro" in user["content"]
+        request = provider.last
+        assert request.system is not None
+        assert "Never state a price" in request.system
+        assert "iPhone 15 Pro" in prompt_text(request)
+        assert request.model == "claude-opus-5-5"
+        assert request.schema is VerdictAnswer
+        assert request.purpose == "verdict"
 
     def test_used_listings_are_sent_labelled_as_used(self) -> None:
         """So the model cannot recommend a used unit as the cheapest new one.

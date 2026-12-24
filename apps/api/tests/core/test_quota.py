@@ -18,7 +18,7 @@ from datetime import UTC, date, datetime
 import pytest
 from bhau.core.models import QuotaUsage
 from bhau.core.quota import (
-    FREE_TIER_DAILY_REQUESTS,
+    DEFAULT_DAILY_REQUESTS,
     REQUESTS_PER_SCAN,
     Allowance,
     QuotaError,
@@ -38,7 +38,7 @@ class TestReserving:
             allowance = QuotaLedger(session).allowance()
 
         assert allowance.spent == 0
-        assert allowance.remaining == FREE_TIER_DAILY_REQUESTS
+        assert allowance.remaining == DEFAULT_DAILY_REQUESTS
 
     def test_reserving_spends_before_the_call_is_made(
         self, factory: sessionmaker[Session], alice: uuid.UUID
@@ -194,9 +194,8 @@ class TestAllowance:
         assert allowance.can_afford(1)
 
     def test_the_reset_is_the_next_utc_midnight(self) -> None:
-        """UTC because that is the clock the upstream limit resets on. A
-        Nepali day starts 18:15 UTC the previous evening, so a local reset
-        time would free up six hours early and then fail every request."""
+        """UTC, so the reset is one fixed moment the API and every user's
+        dashboard agree on, whatever time zone the server runs in."""
         allowance = Allowance(spent=0, limit=50, day=date(2026, 12, 13))
 
         assert allowance.resets_at == datetime(2026, 12, 14, tzinfo=UTC)
@@ -207,7 +206,7 @@ class TestAllowance:
         """The limit that binds is a daily one; a running total could not
         express it."""
         with owned_session(factory, alice) as session:
-            session.add(QuotaUsage(day=date(2026, 12, 12), model_requests=50))
+            session.add(QuotaUsage(day=date(2026, 12, 12), model_requests=DEFAULT_DAILY_REQUESTS))
 
         with owned_session(factory, alice) as session:
             yesterday = QuotaLedger(session).allowance(day=date(2026, 12, 12))

@@ -22,7 +22,12 @@ import uuid
 from typing import Any
 
 from bhau.core.models import Scan, ScanStatus, Stage, StageResult, StageStatus, Upload
-from bhau.core.quota import REQUESTS_PER_SCAN, QuotaExceededError, QuotaLedger
+from bhau.core.quota import (
+    DEFAULT_DAILY_REQUESTS,
+    REQUESTS_PER_SCAN,
+    QuotaExceededError,
+    QuotaLedger,
+)
 from bhau.core.scoping import owned_session
 from bhau.extract.query import ProductQuery
 from bhau.ingest.stage import UnsupportedUploadError
@@ -158,7 +163,9 @@ class TestQuotaAtTheDoor:
         """Refusing cleanly here beats failing inside a thread, where the
         reason reaches a stream nobody is watching yet."""
         with owned_session(factory, user_id) as session:
-            QuotaLedger(session, limit=50).reserve(50 - REQUESTS_PER_SCAN + 1)
+            QuotaLedger(session, limit=DEFAULT_DAILY_REQUESTS).reserve(
+                DEFAULT_DAILY_REQUESTS - REQUESTS_PER_SCAN + 1
+            )
 
         response = upload(signed_in)
 
@@ -169,7 +176,7 @@ class TestQuotaAtTheDoor:
         self, signed_in: TestClient, factory: sessionmaker[Session], user_id: uuid.UUID
     ) -> None:
         with owned_session(factory, user_id) as session:
-            QuotaLedger(session, limit=50).reserve(50)
+            QuotaLedger(session, limit=DEFAULT_DAILY_REQUESTS).reserve(DEFAULT_DAILY_REQUESTS)
 
         response = upload(signed_in)
 

@@ -231,10 +231,54 @@ Social listings are structurally messier than retail, and pretending otherwise w
 
 **Phase 6 — Intelligence & durability.** LLM verdict panel with Nepal-specific drivers, scheduled re-scrapes, price history charts, adapter health monitoring, admin view.
 
-**Phase 7 — Model providers, evals, observability.** *(Decided 2026-12-21; reverses the free-tier-only decision in §1 and the registry row in §10.)*
-- **Providers.** Replace the OpenRouter free-model registry and its failover chain with one `LLMProvider` interface behind the vision, text-reader and verdict clients. Three adapters: **Anthropic** (official `anthropic` SDK, Messages API, image blocks, structured output via `output_config.format`), **OpenAI** (official SDK), and an **OpenAI-compatible gateway** (base URL + key: OpenRouter, LiteLLM, Vercel AI Gateway and similar). Provider, model and key are set in the environment, with an optional per-user key later. Delete `vision/catalog.py`, `vision/registry.py` and the preferred-model lists.
-- **Evals.** These only run when a provider key is set, because they cost money. They run against labelled fixtures: identification (brand/model/variant exact match from photos and quotations), extraction field accuracy, and verdict grounding (every citation exists, no price missing from the table, no field names in the prose). A CLI reports a score and the cost of the run, and baselines are kept in the repo so a provider or prompt change can be compared. They are not part of CI by default.
-- **Observability.** Every model call records the provider, model, latency, input/output tokens, estimated cost, outcome and scan id: in a `model_calls` table, as structured logs, and as OpenTelemetry spans per pipeline stage (traces can be exported to any OTLP backend). The dashboard gets a usage view showing calls, tokens, cost and latency per stage.
+### Status at 2026-12-24
+
+Phases 1, 3, 4 and 6 are partly built. The pipeline runs end to end. Matching has a 43-pair golden set. Auth, user scoping, SSE, quotas and the dashboard work, and the verdict panel is done. Phase 2 has two store adapters. Phase 5 has not started.
+
+Live runs gave 19 scans: 10 completed and 9 failed. Every failure came from the free models: a low-confidence identification (5), a missing key (2), and a music model being picked (2). The phases below put the model layer first for that reason.
+
+**Phase 7 — Model providers, observability, evals.** *(Decided 2026-12-21; reverses the free-tier-only decision in §1 and the registry row in §10.)* Three PRs, in this order, because observability needs the provider layer and evals need both:
+
+- **7a — Providers.** A new `bhau/llm/` package with one `LLMProvider` interface: messages made of text and image parts, plus an optional JSON schema, in; text, parsed JSON, token usage, model, latency and request id out. Three adapters:
+  - **Anthropic**: the official `anthropic` SDK, Messages API, base64 image blocks, structured output through `output_config.format`. Default model `claude-opus-5-5` for both roles, overridable per role.
+  - **OpenAI**: the official `openai` SDK with JSON-schema output. No default model: one must be set.
+  - **Gateway**: the OpenAI adapter with a base URL, which covers OpenRouter, LiteLLM, Vercel AI Gateway and Cloudflare AI Gateway. No default model.
+
+  Settings are `BHAU_LLM_PROVIDER`, `BHAU_LLM_API_KEY`, `BHAU_LLM_BASE_URL`, `BHAU_VISION_MODEL` and `BHAU_TEXT_MODEL`.
+
+  The vision, reader and verdict clients keep their prompts and their grounding checks, and call the provider instead of building HTTP requests by hand. The SDKs' own retries replace the failover chain. A rejected key fails fast, and anything else fails once, with a message that names the provider. Delete `vision/catalog.py`, `vision/registry.py`, the preferred-model lists and their tests.
+
+  The quota becomes an abuse limit rather than a free-tier budget: requests per user per day, default 100, set in the environment.
+- **7b — Observability.**
+  - A `model_calls` table records the scan, user, stage, provider, model, latency, input/output/cache tokens, estimated cost, outcome, error and request id. Cost comes from a per-model price table kept in code and overridable in settings; an unknown model records no cost rather than a guessed one.
+  - Logs become JSON lines that carry the scan id.
+  - OpenTelemetry adds a span per pipeline stage and per model call, using the `gen_ai.*` attributes. Traces export over OTLP only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, and otherwise cost nothing. Jaeger is added to docker-compose under an `observability` profile for local traces.
+  - `GET /me/usage` and a **Usage** page in the dashboard show calls, tokens, cost, and p50/p95 latency by stage and model, with failures listed.
+- **7c — Evals.** An `apps/api/evals/` package and an `npm run eval` CLI. Evals spend real money, so the CLI prints an estimated cost and asks for confirmation before it runs. Three suites:
+  - **identify**: about 30 labelled photos and quotations. Scores brand, model and variant exact match, and whether the model is unsure when it should be: an unreadable photo should get low confidence, not a confident guess.
+  - **extract**: field-level accuracy of the fused `ProductQuery` on the same inputs.
+  - **verdict**: about 15 price tables saved from real scans, checked by deterministic rules: every citation exists, every price mentioned is in the table, and no field names appear in the prose. An LLM-judged helpfulness score comes later, and only if the rules stop catching regressions.
+
+  Every run records its score, cost and latency to `evals/results/<provider>-<model>-<date>.json`, and `--compare` diffs two runs. Eval calls go through 7b's `model_calls`, tagged `eval`. Not in CI; a manual `workflow_dispatch` job can run them with a key from repository secrets.
+
+  **Needs the user.** Original uploads are not kept (storage was never wired up), so the identify suite needs about 30 real photos and quotations. Claude drafts the labels and the user corrects them.
+
+**Phase 8 — Durability and safety.**
+- Rate limiting on `/auth/login` and `/auth/register`.
+- Alembic, with a baseline migration of the current schema, replacing `create_all` on boot.
+- Uploads stored in MinIO, so originals are kept for rescans and eval fixtures.
+- A Celery worker runs scans instead of API threads, with progress over Redis pub/sub so SSE survives restarts and works with more than one API process.
+
+**Phase 9 — Search coverage.** This is the largest remaining quality limit, since most search engines block us.
+- Store adapters for SmartDoko, Oliz, ITTI, Hamrobazaar, Jeevee and Muncha, then Daraz behind the Playwright tier.
+- A structural `listings` table instead of listings held only in stage JSON.
+- Scheduled re-scrapes and price-history charts (the rest of Phase 6).
+
+**Phase 10 — Matching quality.**
+- A golden set labelled by someone other than the author, to get an honest precision figure.
+- pgvector semantic matching and a rerank step for listings the rules can't decide.
+
+**Phase 11 — Social commerce** (Phase 5 as planned). It comes last because it depends on the matching confidence from Phase 10.
 
 ---
 
@@ -253,8 +297,8 @@ Social listings are structurally messier than retail, and pretending otherwise w
 
 | Risk | Mitigation |
 |---|---|
-| **OpenRouter free tier = 50 req/day under $10 lifetime credits** — hard blocker for multi-user | pHash caching, one fused VLM call per scan, per-user quotas, BYO-key, documented $10 one-time purchase → 1,000/day |
-| Free model IDs silently stop being free | Runtime model registry + failover chain; zero hardcoded IDs |
+| **Model spend grows with users** (paid providers since Phase 7) | pHash/sha256 cache, at most two model calls per scan, per-user daily request limit, per-call cost recorded in `model_calls` and shown on the Usage page |
+| A provider or prompt change quietly makes identification worse | Phase 7c eval suites with saved results; compare runs before switching model or prompt |
 | Daraz blocks scraping (Cloudflare fingerprints TLS pre-JS) | Tiered fetcher with Playwright top tier; robots.txt respected; low rate; 24h cache. Scheduled last so it never blocks other work. Evaluate their affiliate program as a legitimate data path |
 | **Meta blocks or legally objects to social collection** | Tier S1 stays logged-out and public-only; Marketplace excluded entirely; the real answer is Tier S3 merchant opt-in, which is consented and unblockable |
 | Social prices stale or undisclosed → wrong advice | Freshness decay, "Price on request" detection, segregated panel, never blended into the retail table |

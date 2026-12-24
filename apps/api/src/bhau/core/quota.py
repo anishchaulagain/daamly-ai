@@ -1,12 +1,8 @@
 """Spending the daily model allowance deliberately.
 
-OpenRouter's free tier allows 50 requests a day until a lifetime $10 is spent,
-then 1,000. The plan names this the single hardest scaling constraint, and it
-is the reason most of the architecture looks the way it does. Fifty requests
-is around twenty-five scans once vision and the verdict are both counted --
-one careless retry loop empties it before lunch.
-
-Two things keep it survivable, and both live here:
+Every model request costs money, and one careless retry loop or one abusive
+account can spend a great deal of it. Each user gets a daily number of
+requests, and two things make that limit dependable:
 
 **A reservation is taken before the call, not after.** Counting afterwards
 means a crash between the request and the write loses the count, and a user
@@ -37,14 +33,10 @@ from .scoping import owner_of
 
 logger = logging.getLogger(__name__)
 
-# The free tier before any credit is purchased. Named rather than inlined
-# because the number is a property of somebody else's pricing page and will
-# change without warning.
-FREE_TIER_DAILY_REQUESTS = 50
-
-# After a one-off $10 purchase. Documented in the plan as the recommended
-# escape from the cap.
-CREDITED_TIER_DAILY_REQUESTS = 1_000
+# Requests per user per day unless BHAU_DAILY_REQUEST_LIMIT says otherwise.
+# About fifty scans: enough for real use, small enough that a leaked account
+# cannot run up a large bill.
+DEFAULT_DAILY_REQUESTS = 100
 
 # How many requests one scan may spend: one vision call, one verdict call.
 # OCR, matching and the statistics are local and cost nothing.
@@ -102,10 +94,8 @@ class Allowance:
 def today_utc() -> date:
     """The day the allowance is counted against.
 
-    UTC because that is the clock the upstream limit resets on. A Nepali
-    calendar day runs from 18:15 UTC the previous evening, so counting
-    locally would let the allowance appear to reset six hours early and then
-    fail every request until it actually did.
+    UTC, so the reset is one fixed moment that the server and every user's
+    dashboard agree on, whatever time zone the server happens to run in.
     """
     return datetime.now(UTC).date()
 
@@ -118,7 +108,7 @@ class QuotaLedger:
     silently refunds requests that were really spent.
     """
 
-    def __init__(self, session: Session, *, limit: int = FREE_TIER_DAILY_REQUESTS) -> None:
+    def __init__(self, session: Session, *, limit: int = DEFAULT_DAILY_REQUESTS) -> None:
         self._session = session
         self._limit = limit
 

@@ -1,35 +1,22 @@
-"""OpenRouter client for product identification.
+"""Identifying a product from a photo.
 
-The design assumption here is that any individual model call will fail
-routinely rather than exceptionally. On OpenRouter's free tier the daily cap
-is 50 requests, models disappear between catalog refreshes, and 429 is an
-ordinary Tuesday. So failover is the main path, not an error path: a model
-that refuses is a signal to try the next one, never a reason to fail the scan.
+One request to the configured vision model, asking for a fixed JSON shape.
+The provider retries transient failures itself, so a failure that reaches
+here is final for this scan, and is reported in terms of the configuration
+that caused it.
 """
 
 from __future__ import annotations
 
-import base64
-import json
 import logging
-import re
-from collections.abc import Sequence
-from typing import Protocol
+from typing import Literal
 
-import httpx
 from pydantic import BaseModel, Field, ValidationError
 
+from bhau.llm import ImagePart, LLMAuthError, LLMError, LLMProvider, LLMRequest, TextPart
+from bhau.llm.schema import parse_json
+
 logger = logging.getLogger(__name__)
-
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-
-# Status codes that mean "this model will not answer, try another".
-#
-# 429 rate limited, 402 out of credit, 404 model withdrawn, 5xx upstream fault.
-# None of these say anything about the image, so another model may well succeed.
-_FAILOVER_STATUSES = frozenset({402, 404, 408, 429, 500, 502, 503, 504})
-
-_JSON_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
 
 _PROMPT = """\
 Identify the product in this image.
@@ -55,31 +42,42 @@ the wrong product.
 """
 
 
-class ModelResolver(Protocol):
-    """Anything that can name the models worth trying, best first."""
-
-    def models(self, *, force_refresh: bool = False) -> list[str]: ...
-
-
 class VisionError(Exception):
-    """Base class for vision stage failures."""
+    """Base class for identification failures. The pipeline treats any of
+    them as "there is nothing to search for"."""
 
 
-class NoVisionModelAvailableError(VisionError):
-    """Every candidate model refused or failed."""
+class IdentificationError(VisionError):
+    """No usable identification: no provider, a failed request, or an answer
+    that could not be read."""
 
 
 class VisionAuthError(VisionError):
-    """The API key was rejected.
+    """The provider rejected the API key. Distinct so it can be reported as a
+    configuration fault rather than a problem with the photo."""
 
-    Raised immediately rather than failing over. Every model shares the same
-    credential, so retrying them all wastes attempts and reports 'every vision
-    model failed' when the real fault is one wrong environment variable.
-    """
+
+class IdentityAnswer(BaseModel):
+    """The shape requested from the model. Every key is required, which is
+    what structured outputs enforce."""
+
+    brand: str | None
+    product_type: str | None
+    model_guess: str | None
+    color: str | None
+    visible_logos: list[str]
+    condition: Literal["new", "used", "unknown"]
+    distinguishing_features: list[str]
+    confidence: float
 
 
 class ProductIdentity(BaseModel):
-    """What the vision model could tell us about the product."""
+    """What the model could tell us about the product.
+
+    Lenient where :class:`IdentityAnswer` is strict: a provider that could not
+    enforce the schema may leave keys out, and a missing list is better read
+    as empty than as a failed scan.
+    """
 
     brand: str | None = None
     product_type: str | None = None
@@ -94,146 +92,64 @@ class ProductIdentity(BaseModel):
     back to the model that gave it."""
 
 
-def _extract_json(content: str) -> dict[str, object]:
-    """Pull a JSON object out of a model's reply.
+def read_identity(provider: LLMProvider, request: LLMRequest) -> ProductIdentity:
+    """Ask, and turn the answer into a :class:`ProductIdentity`.
 
-    Models wrap JSON in markdown fences constantly, whatever the prompt asks
-    for. Stripping them is cheaper than failing over to another model and
-    spending a second request from the daily allowance.
+    Shared by the vision client and the quotation reader, which ask different
+    questions for the same answer.
     """
-    fenced = _JSON_FENCE.search(content)
-    if fenced:
-        content = fenced.group(1)
+    try:
+        result = provider.complete(request)
+    except LLMAuthError as exc:
+        raise VisionAuthError(str(exc)) from exc
+    except LLMError as exc:
+        raise IdentificationError(str(exc)) from exc
 
-    parsed = json.loads(content)
-    if not isinstance(parsed, dict):
-        raise ValueError(f"expected a JSON object, got {type(parsed).__name__}")
-    return parsed
+    try:
+        identity = ProductIdentity.model_validate(parse_json(result.text))
+    except LLMError as exc:
+        raise IdentificationError(str(exc)) from exc
+    except ValidationError as exc:
+        raise IdentificationError(f"{result.model} answered in an unexpected shape") from exc
+
+    identity.model_used = result.model
+    return identity
 
 
 class VisionClient:
-    """Identifies products by calling vision models in preference order."""
+    """Identifies products with the configured vision model."""
 
     def __init__(
         self,
-        api_key: str,
-        models: Sequence[str] = (),
-        http: httpx.Client | None = None,
+        provider: LLMProvider | None,
+        model: str = "",
         *,
-        registry: ModelResolver | None = None,
-        timeout: float = 60.0,
+        unavailable: str = "No model provider is configured",
     ) -> None:
         """
-        ``registry`` resolves the model list at call time instead of freezing
-        it here. Free model IDs churn -- one of the two this previously
-        hardcoded stopped existing and every request to it returned 400 -- so
-        a list fixed at construction goes stale inside a running process.
+        ``unavailable`` is the sentence raised when there is no provider. It
+        comes from the configuration check, so it names the setting to fix.
         """
-        self._api_key = api_key
-        self._models = list(models)
-        self._registry = registry
-        self._http = http or httpx.Client(base_url=OPENROUTER_BASE_URL, timeout=timeout)
+        self._provider = provider
+        self._model = model
+        self._unavailable = unavailable
 
     def identify(self, image: bytes, mime_type: str = "image/jpeg") -> ProductIdentity:
         """Identify the product shown in an image.
 
-        Tries each configured model in order, moving on whenever one refuses.
-
         Raises:
-            NoVisionModelAvailableError: no model produced a usable answer.
+            VisionAuthError: the key was rejected.
+            IdentificationError: anything else that leaves no identification.
         """
-        models = self._candidates()
+        if self._provider is None:
+            raise IdentificationError(self._unavailable)
 
-        if not self._api_key:
-            # Without this the request goes out with "Bearer " and httpx
-            # rejects it as a malformed header -- so a missing environment
-            # variable surfaces to the user as an illegal header value
-            # rather than as a missing environment variable.
-            raise NoVisionModelAvailableError(
-                "No OpenRouter API key is configured, so products cannot be identified"
-            )
-
-        if not models:
-            raise NoVisionModelAvailableError("No vision models are configured")
-
-        data_url = f"data:{mime_type};base64,{base64.b64encode(image).decode()}"
-        failures: list[str] = []
-
-        for model in models:
-            try:
-                identity = self._ask(model, data_url)
-            except _ModelRefusedError as refusal:
-                logger.info("vision model %s unavailable: %s", model, refusal)
-                failures.append(f"{model} ({refusal})")
-                continue
-
-            identity.model_used = model
-            return identity
-
-        raise NoVisionModelAvailableError("Every vision model failed: " + "; ".join(failures))
-
-    def _candidates(self) -> list[str]:
-        """The models to try, newest answer first.
-
-        The registry caches its catalogue, so this is a dictionary lookup on
-        all but the first call after its TTL expires.
-        """
-        return self._registry.models() if self._registry is not None else list(self._models)
-
-    def _ask(self, model: str, data_url: str) -> ProductIdentity:
-        try:
-            response = self._http.post(
-                "/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {self._api_key}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": model,
-                    "messages": [
-                        {
-                            "role": "user",
-                            "content": [
-                                {"type": "text", "text": _PROMPT},
-                                {"type": "image_url", "image_url": {"url": data_url}},
-                            ],
-                        }
-                    ],
-                    # Asked for explicitly, but never relied upon: support is
-                    # uneven across free models, so the reply is parsed
-                    # defensively regardless.
-                    "response_format": {"type": "json_object"},
-                },
-            )
-        except httpx.HTTPError as exc:
-            raise _ModelRefusedError(f"transport error: {exc}") from exc
-
-        # Distinguish "this model won't answer" from "nothing will answer".
-        # Only the former is worth another attempt.
-        if response.status_code in (401, 403):
-            raise VisionAuthError(f"OpenRouter rejected the API key (HTTP {response.status_code})")
-
-        if response.status_code in _FAILOVER_STATUSES:
-            raise _ModelRefusedError(f"HTTP {response.status_code}")
-
-        if response.status_code >= 400:
-            # Failed over rather than raised. This used to stop the scan, on
-            # the reasoning that another model would reject an identical
-            # request identically. Live traffic disproved that twice: a free
-            # model id that had stopped existing, and a music model that
-            # refused because it wanted to output audio. Both were one
-            # model's problem, and the next model answered. A request every
-            # model rejects still ends the scan -- once the list runs out.
-            raise _ModelRefusedError(f"HTTP {response.status_code}: {response.text[:200]}")
-
-        try:
-            content = response.json()["choices"][0]["message"]["content"]
-            return ProductIdentity.model_validate(_extract_json(content))
-        except (KeyError, IndexError, TypeError, ValueError, ValidationError) as exc:
-            # A model that answers in prose is not usable for this, but the
-            # next one may well be.
-            raise _ModelRefusedError(f"unparseable answer: {exc}") from exc
-
-
-class _ModelRefusedError(Exception):
-    """Internal: this model did not answer, try the next one."""
+        request = LLMRequest(
+            model=self._model,
+            # Image first: models read a question about an image better when
+            # the image comes before it.
+            prompt=[ImagePart(image, mime_type), TextPart(_PROMPT)],
+            schema=IdentityAnswer,
+            purpose="vision",
+        )
+        return read_identity(self._provider, request)

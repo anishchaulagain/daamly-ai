@@ -18,8 +18,12 @@ dependencies = [
     "pillow>=11.0",        # image decode, EXIF transpose, resize
     "pillow-heif>=0.20",   # HEIC/HEIF — the default iPhone camera format
     "imagehash>=4.3",      # perceptual hashing for near-duplicate detection
-    # Stage 1 — vision
-    "httpx>=0.28",         # OpenRouter client; MockTransport covers it in tests
+    # Model providers (bhau/llm). The official SDKs: they own retries, typed
+    # errors and request ids, and the OpenAI one also speaks to gateways.
+    "anthropic>=2.25.0",
+    "openai>=3.76.1",
+    # HTTP
+    "httpx>=0.28",         # SearXNG and store fetching; MockTransport covers it in tests
     "tenacity>=9.0",       # backoff for transient upstream failures
     # Stage 2 — OCR and barcodes
     # zxing-cpp over pyzbar: it ships self-contained wheels, where pyzbar needs

@@ -80,12 +80,12 @@ Seven stages, each a separately-retryable job that persists its own output. A fa
 ### ① Ingest
 Accepts `image/*`, PDF, and HEIC. PDFs have their **embedded text layer extracted first** — free and perfectly accurate — so digital quotations skip OCR entirely. Images are EXIF-rotated, stripped of metadata, and resized.
 
-Every upload is fingerprinted with a **perceptual hash**, so a duplicate or near-duplicate returns a cached result without spending an API request.
+Every upload is fingerprinted with a **perceptual hash**, so a duplicate or near-duplicate returns a cached result without spending a model request.
 
 ### ② Computer vision — identify the product
-An open-weight vision-language model returns structured JSON: brand, product type, model guess, color, visible logos, condition, and per-field confidence.
+A vision model returns structured JSON, enforced by the provider's structured-output mode where it has one: brand, product type, model guess, color, visible logos, condition, and confidence.
 
-Model IDs are **resolved at runtime**, never hardcoded — free model availability churns constantly, so the registry queries the live model list, filters for free + image-capable, and fails over down a preference chain.
+The provider is a setting, not a dependency: **Anthropic** (Claude, the default), **OpenAI**, or any **OpenAI-compatible gateway** such as OpenRouter, LiteLLM or Vercel AI Gateway. All three sit behind one interface, so the vision, quotation-reading and explanation steps never know which one answered.
 
 ### ③ OCR — PaddleOCR
 PP-OCRv5 runs **locally on CPU** — no quota, no cost, unlimited — with English and Devanagari recognition, since Nepali quotations and shop signage mix both.
@@ -155,11 +155,11 @@ Social listings are structurally messier than retail, and pretending otherwise p
 
 ## Tech stack
 
-Open-source-model-first and zero-marginal-cost by design.
+Local and self-hosted wherever the work allows; a hosted model only where it earns its cost.
 
 | Layer | Choice | Why |
 |---|---|---|
-| **Vision** | Open-weight VLMs via OpenRouter free tier | No GPU required, swappable, no lock-in |
+| **Vision & text models** | Anthropic, OpenAI, or an OpenAI-compatible gateway | Reliable structured output; provider is one setting |
 | **OCR** | PaddleOCR PP-OCRv5 (local, CPU) | Free, unlimited, Devanagari support |
 | **Search** | Self-hosted SearXNG | No API key, no per-query bill |
 | **Embeddings** | BGE-M3 via sentence-transformers (local) | Unlimited, doesn't consume API quota |
@@ -176,7 +176,8 @@ daamly/
 │  └─ api/                    FastAPI (Python 3.12)
 │     ├─ src/bhau/
 │     │  ├─ ingest/           upload, PDF→images, perceptual hashing
-│     │  ├─ vision/           OpenRouter client + runtime model registry
+│     │  ├─ llm/              provider interface · Anthropic · OpenAI/gateway
+│     │  ├─ vision/           product identification from photos
 │     │  ├─ ocr/              PaddleOCR + barcode decode
 │     │  ├─ extract/          vision+OCR fusion → ProductQuery
 │     │  ├─ search/           SearXNG · retail adapters · social adapters
@@ -201,16 +202,16 @@ daamly/
 git clone https://github.com/anishchaulagain/product-discovery-and-price-intelligence-system.git
 cd product-discovery-and-price-intelligence-system
 
-cp .env.example .env     # add your OpenRouter API key
+cp .env.example .env     # set BHAU_LLM_PROVIDER and BHAU_LLM_API_KEY
 docker compose -f infra/docker-compose.yml up -d
 
-cd apps/api && uv sync && uv run uvicorn app.main:app --reload
+uv sync && npm run api:dev
 cd apps/web && npm install && npm run dev
 ```
 
-### A note on API limits
+### A note on model cost
 
-OpenRouter's free tier allows **20 requests/minute and 50 requests/day** until $10 of lifetime credits is purchased, after which the daily cap rises to 1,000. This is the single tightest constraint on the system, which is why perceptual-hash caching, per-user quotas, and bring-your-own-key support are built in from the start rather than bolted on.
+A scan makes at most two model requests: one to identify the product (or read the quotation) and one to explain the prices. With Claude Opus 5.5 that is roughly two to three US cents a scan; a cheaper model can be set per step. Duplicate uploads are answered from cache, and each user has a daily request limit (`BHAU_DAILY_REQUEST_LIMIT`, default 100).
 
 ---
 
