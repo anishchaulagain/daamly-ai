@@ -24,6 +24,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session, sessionmaker
 
 from bhau.core.db import create_all, create_db_engine, create_session_factory
+from bhau.core.ratelimit import MemoryRateLimiter, RateLimiter
 from bhau.core.settings import Settings, get_settings
 from bhau.extract.reader import TextReader
 from bhau.llm.factory import ModelSetup, build_model_setup
@@ -150,6 +151,7 @@ def create_app(
     sessions: sessionmaker[Session] | None = None,
     pipeline: ScanPipeline | None = None,
     jobs: JobRegistry | None = None,
+    rate_limiter: RateLimiter | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -175,6 +177,9 @@ def create_app(
     )
 
     app.state.settings = config
+    # Per app, not per module: two apps in one process (tests) must not
+    # share counts.
+    app.state.rate_limiter = rate_limiter or MemoryRateLimiter()
 
     if sessions is not None:
         app.state.sessions = sessions

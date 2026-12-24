@@ -13,6 +13,7 @@ through the dependency that applies both.
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 from collections.abc import Iterator
 from typing import Annotated
@@ -23,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from bhau.core.auth import resolve_session
 from bhau.core.db import session_scope
+from bhau.core.ratelimit import RateLimiter
 from bhau.core.scoping import owned_session
 from bhau.core.settings import Settings, get_settings
 
@@ -108,3 +110,52 @@ def anonymous_db(request: Request) -> Iterator[Session]:
 
 
 AnonDbDep = Annotated[Session, Depends(anonymous_db)]
+
+
+def rate_limiter(request: Request) -> RateLimiter:
+    limiter: RateLimiter = request.app.state.rate_limiter
+    return limiter
+
+
+RateLimiterDep = Annotated[RateLimiter, Depends(rate_limiter)]
+
+
+def _is_trusted(address: str, trusted: list[str]) -> bool:
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    for entry in trusted:
+        try:
+            if ip in ipaddress.ip_network(entry, strict=False):
+                return True
+        except ValueError:
+            logger.warning("ignoring an invalid BHAU_TRUSTED_PROXIES entry: %r", entry)
+    return False
+
+
+def client_address(request: Request, config: SettingsDep) -> str:
+    """Who is on the other end, as far as can be known.
+
+    The direct peer, unless it is a trusted proxy -- the dashboard's server --
+    in which case the nearest address it forwarded that is not itself a
+    proxy. Reading from the right matters: everything left of the entry our
+    proxy appended was written by the client and proves nothing.
+    """
+    peer = request.client.host if request.client else "unknown"
+    if not _is_trusted(peer, config.trusted_proxies):
+        return peer
+
+    forwarded = [
+        hop.strip()
+        for header in request.headers.getlist("x-forwarded-for")
+        for hop in header.split(",")
+        if hop.strip()
+    ]
+    for hop in reversed(forwarded):
+        if not _is_trusted(hop, config.trusted_proxies):
+            return hop
+    return forwarded[0] if forwarded else peer
+
+
+ClientAddressDep = Annotated[str, Depends(client_address)]

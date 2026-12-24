@@ -123,18 +123,34 @@ async function readDetail(response: Response): Promise<string> {
 type RegisterBody = paths["/auth/register"]["post"]["requestBody"]["content"]["application/json"];
 type LoginBody = paths["/auth/login"]["post"]["requestBody"]["content"]["application/json"];
 
-export function register(body: RegisterBody): Promise<Result<Session>> {
+/**
+ * Sign-in and sign-up are rate limited per client address. These calls come
+ * from the dashboard's server, so the browser's address is passed on, or
+ * every visitor would share one limit. The API believes it only from a
+ * trusted proxy (BHAU_TRUSTED_PROXIES).
+ */
+function authHeaders(forwardedFor: string | null): HeadersInit {
+  return {
+    "Content-Type": "application/json",
+    ...(forwardedFor ? { "X-Forwarded-For": forwardedFor } : {}),
+  };
+}
+
+export function register(
+  body: RegisterBody,
+  forwardedFor: string | null = null,
+): Promise<Result<Session>> {
   return request<Session>("/auth/register", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders(forwardedFor),
     body: JSON.stringify(body),
   });
 }
 
-export function login(body: LoginBody): Promise<Result<Session>> {
+export function login(body: LoginBody, forwardedFor: string | null = null): Promise<Result<Session>> {
   return request<Session>("/auth/login", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders(forwardedFor),
     body: JSON.stringify(body),
   });
 }

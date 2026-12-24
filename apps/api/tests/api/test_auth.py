@@ -209,3 +209,99 @@ class TestWhoAmI:
 
     def test_me_requires_a_session(self, client: TestClient) -> None:
         assert client.get("/me").status_code == 401
+
+
+class TestRateLimits:
+    """Password guessing and bulk sign-up are slowed down before any hashing
+    is done. Limits are counted per app, so each test starts from zero."""
+
+    def _fail(self, client: TestClient, email: str, times: int) -> list[int]:
+        return [
+            client.post(
+                "/auth/login", json={"email": email, "password": "not the password"}
+            ).status_code
+            for _ in range(times)
+        ]
+
+    def test_repeated_failures_lock_the_account_even_for_the_right_password(
+        self, client: TestClient, credentials: dict[str, str]
+    ) -> None:
+        client.post("/auth/register", json=credentials)
+        assert self._fail(client, credentials["email"], 10) == [401] * 10
+
+        locked = client.post("/auth/login", json=credentials)
+
+        assert locked.status_code == 429
+        assert "Try again in 15 minutes" in locked.json()["detail"]
+        assert int(locked.headers["Retry-After"]) > 0
+
+    def test_a_locked_unknown_address_looks_the_same_as_a_locked_account(
+        self, client: TestClient, credentials: dict[str, str]
+    ) -> None:
+        client.post("/auth/register", json=credentials)
+        self._fail(client, credentials["email"], 11)
+        self._fail(client, "nobody@example.com", 11)
+
+        known = client.post("/auth/login", json={**credentials, "password": "x" * 12})
+        unknown = client.post(
+            "/auth/login", json={"email": "nobody@example.com", "password": "x" * 12}
+        )
+
+        assert known.status_code == unknown.status_code == 429
+        assert known.json() == unknown.json()
+
+    def test_the_account_lock_ignores_email_case(
+        self, client: TestClient, credentials: dict[str, str]
+    ) -> None:
+        client.post("/auth/register", json=credentials)
+        self._fail(client, credentials["email"].upper(), 10)
+
+        assert client.post("/auth/login", json=credentials).status_code == 429
+
+    def test_signing_in_clears_earlier_failures(
+        self, client: TestClient, credentials: dict[str, str]
+    ) -> None:
+        client.post("/auth/register", json=credentials)
+        self._fail(client, credentials["email"], 9)
+        assert client.post("/auth/login", json=credentials).status_code == 200
+
+        assert self._fail(client, credentials["email"], 9) == [401] * 9
+        assert client.post("/auth/login", json=credentials).status_code == 200
+
+    def test_one_address_trying_many_accounts_is_slowed(self, client: TestClient) -> None:
+        statuses = [
+            client.post(
+                "/auth/login", json={"email": f"user{n}@example.com", "password": "guess guess"}
+            ).status_code
+            for n in range(31)
+        ]
+
+        assert statuses[:30] == [401] * 30
+        assert statuses[30] == 429
+
+    def test_bulk_registration_from_one_address_is_refused(self, client: TestClient) -> None:
+        statuses = [
+            client.post(
+                "/auth/register",
+                json={"email": f"new{n}@example.com", "password": "a long enough password"},
+            ).status_code
+            for n in range(6)
+        ]
+
+        assert statuses == [201] * 5 + [429]
+
+    def test_a_forwarded_address_from_an_untrusted_peer_is_ignored(
+        self, client: TestClient
+    ) -> None:
+        """Otherwise a script would write a new X-Forwarded-For per request
+        and never be limited."""
+        statuses = [
+            client.post(
+                "/auth/register",
+                json={"email": f"spoof{n}@example.com", "password": "a long enough password"},
+                headers={"X-Forwarded-For": f"198.51.100.{n}"},
+            ).status_code
+            for n in range(6)
+        ]
+
+        assert statuses[-1] == 429
