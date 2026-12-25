@@ -17,6 +17,7 @@ import {
 } from "@tanstack/react-table";
 import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon, ChevronLeftIcon, ChevronRightIcon, SearchIcon } from "lucide-react";
 import Link from "next/link";
+import { useMemo, useState } from "react";
 import { ScanStatus } from "@/components/scan-status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,10 +26,10 @@ import type { ScanSummary } from "@/lib/api/client";
 import { ago, npr, percent } from "@/lib/format";
 
 /**
- * Scan history as a data table: search, sort, page.
+ * Scan history as a data table: narrow by outcome, search, sort, page. A
+ * whole row opens its scan.
  *
- * Follows the data table in shadcn's dashboard-01 block, on TanStack Table
- * v9's own API rather than its v8 compatibility shim -- a dashboard meant to
+ * On TanStack Table v9's own API rather than its v8 compatibility shim -- a dashboard meant to
  * last should not start life on the deprecated path.
  */
 
@@ -54,7 +55,7 @@ const columns = column.columns([
     cell: ({ row }) => (
       <Link
         href={`/scan/${row.original.id}`}
-        className="flex min-w-0 items-center gap-2.5 font-medium hover:underline"
+        className="flex min-w-0 items-center gap-2.5 font-medium outline-none after:absolute after:inset-0 focus-visible:underline"
       >
         <ScanStatus status={row.original.status} dotOnly />
         <span className="truncate">{row.original.product}</span>
@@ -63,17 +64,26 @@ const columns = column.columns([
   }),
   column.accessor((scan) => scan.summary.lowNpr ?? Number.POSITIVE_INFINITY, {
     id: "best",
-    header: "Best price",
+    header: "Cheapest",
     cell: ({ row }) => {
-      const { lowNpr, highNpr } = row.original.summary;
-      if (lowNpr === null || highNpr === null) return <span className="text-muted-foreground">No prices</span>;
+      const { summary, status } = row.original;
+      if (summary.lowNpr !== null) return <span className="figures font-medium">{npr(summary.lowNpr)}</span>;
       return (
-        <span className="figures">
-          {npr(lowNpr)}
-          <span className="text-muted-foreground"> – {npr(highNpr)}</span>
+        <span className="text-muted-foreground">
+          {status === "failed" ? "Stopped early" : status === "complete" ? "No prices" : "Scanning"}
         </span>
       );
     },
+  }),
+  column.accessor((scan) => scan.summary.medianNpr ?? Number.POSITIVE_INFINITY, {
+    id: "typical",
+    header: "Typical",
+    cell: ({ row }) =>
+      row.original.summary.medianNpr === null ? (
+        <span className="text-muted-foreground">—</span>
+      ) : (
+        <span className="figures">{npr(row.original.summary.medianNpr)}</span>
+      ),
   }),
   column.accessor((scan) => scan.summary.spreadPct ?? -1, {
     id: "spread",
@@ -96,12 +106,30 @@ const columns = column.columns([
   }),
 ]);
 
+const OUTCOMES = {
+  all: { label: "All", keep: () => true },
+  priced: { label: "With prices", keep: (scan: ScanSummary) => scan.summary.count > 0 },
+  failed: { label: "Stopped early", keep: (scan: ScanSummary) => scan.status === "failed" },
+} as const;
+
+type Outcome = keyof typeof OUTCOMES;
+
+/** Columns that give way on narrow screens, least needed first. */
+const HIDDEN: Record<string, string> = {
+  sellers: "hidden lg:table-cell",
+  spread: "hidden lg:table-cell",
+  typical: "hidden md:table-cell",
+  observedAt: "hidden sm:table-cell",
+};
+
 export function ScansTable({ data }: { data: ScanSummary[] }) {
+  const [outcome, setOutcome] = useState<Outcome>("all");
+  const shown = useMemo(() => data.filter(OUTCOMES[outcome].keep), [data, outcome]);
   const table = useTable(
     {
       features,
       columns,
-      data,
+      data: shown,
       initialState: {
         sorting: [{ id: "observedAt", desc: true }],
         pagination: { pageIndex: 0, pageSize: 8 },
@@ -116,17 +144,33 @@ export function ScansTable({ data }: { data: ScanSummary[] }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="relative max-w-xs">
-        <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          placeholder="Search scans"
-          value={filter}
-          onChange={(event) => table.setGlobalFilter(event.target.value)}
-          className="h-8 pl-8"
-        />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="group" aria-label="Which scans to show" className="flex rounded-lg bg-muted p-[3px]">
+          {(Object.keys(OUTCOMES) as Outcome[]).map((key) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={key === outcome}
+              onClick={() => setOutcome(key)}
+              className="h-7 rounded-md px-2.5 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm dark:aria-pressed:bg-input/50"
+            >
+              {OUTCOMES[key].label}
+            </button>
+          ))}
+        </div>
+        <div className="relative w-full sm:w-64">
+          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            placeholder="Search by product"
+            aria-label="Search scans by product"
+            value={filter}
+            onChange={(event) => table.setGlobalFilter(event.target.value)}
+            className="h-8 pl-8"
+          />
+        </div>
       </div>
 
-      <div className="overflow-hidden rounded-lg border">
+      <div className="overflow-hidden rounded-xl border">
         <Table>
           <TableHeader className="bg-muted/50">
             {table.getHeaderGroups().map((group) => (
@@ -137,14 +181,12 @@ export function ScansTable({ data }: { data: ScanSummary[] }) {
                   return (
                     <TableHead
                       key={header.id}
-                      className={`${numeric ? "text-right" : "pl-4"} ${
-                        ["sellers", "spread"].includes(header.column.id) ? "hidden md:table-cell" : header.column.id === "observedAt" ? "hidden sm:table-cell" : ""
-                      }`}
+                      className={`last:pr-4 ${numeric ? "text-right" : "pl-4"} ${HIDDEN[header.column.id] ?? ""}`}
                     >
                       <button
                         type="button"
                         onClick={header.column.getToggleSortingHandler()}
-                        className={`inline-flex items-center gap-1 hover:text-foreground ${numeric ? "flex-row-reverse" : ""}`}
+                        className={`inline-flex items-center gap-1 align-middle hover:text-foreground ${numeric ? "flex-row-reverse" : ""}`}
                       >
                         <FlexRender header={header} />
                         {sorted === "asc" ? (
@@ -164,13 +206,11 @@ export function ScansTable({ data }: { data: ScanSummary[] }) {
           <TableBody>
             {rows.length > 0 ? (
               rows.map((row) => (
-                <TableRow key={row.id}>
+                <TableRow key={row.id} className="relative cursor-pointer">
                   {row.getAllCells().map((cell) => (
                     <TableCell
                       key={cell.id}
-                      className={`${cell.column.id === "product" ? "max-w-64 pl-4" : "text-right"} ${
-                        ["sellers", "spread"].includes(cell.column.id) ? "hidden md:table-cell" : cell.column.id === "observedAt" ? "hidden sm:table-cell" : ""
-                      }`}
+                      className={`${cell.column.id === "product" ? "max-w-44 py-3 pl-4 sm:max-w-80" : "text-right last:pr-4"} ${HIDDEN[cell.column.id] ?? ""}`}
                     >
                       <FlexRender cell={cell} />
                     </TableCell>
@@ -180,7 +220,7 @@ export function ScansTable({ data }: { data: ScanSummary[] }) {
             ) : (
               <TableRow>
                 <TableCell colSpan={columns.length} className="h-24 text-center text-muted-foreground">
-                  No scans match &ldquo;{filter}&rdquo;.
+                  {filter ? <>No scans match &ldquo;{filter}&rdquo;.</> : "No scans here."}
                 </TableCell>
               </TableRow>
             )}
