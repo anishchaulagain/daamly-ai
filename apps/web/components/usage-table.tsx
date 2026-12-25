@@ -36,7 +36,7 @@ function step(stage: string): string {
  */
 export function UsageTable({ groups }: { groups: UsageGroup[] }) {
   return (
-    <div className="overflow-hidden rounded-lg border">
+    <div className="overflow-hidden rounded-xl border">
       <Table>
         <TableHeader className="bg-muted/50">
           <TableRow>
@@ -89,7 +89,7 @@ export function UsageTable({ groups }: { groups: UsageGroup[] }) {
 /** The last few calls that failed, with the provider's own reason. */
 export function UsageFailures({ failures }: { failures: UsageFailure[] }) {
   return (
-    <div className="overflow-hidden rounded-lg border">
+    <div className="overflow-hidden rounded-xl border">
       <Table className="table-fixed">
         <TableHeader className="bg-muted/50">
           <TableRow>

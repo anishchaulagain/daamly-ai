@@ -5,18 +5,11 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
 /**
- * Adapted from shadcn/ui's login-03 block (MIT).
- *
- * One change from the block as shipped: it offered Apple and Google sign-in,
- * which this app does not have. Buttons that do nothing are worse than no
- * buttons, so they are gone.
- *
  * Sign-in and sign-up share one form: the same two fields answer both, so
  * the only thing that changes is which button is pressed.
  */
@@ -50,12 +43,10 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 
   return (
     <div className={cn("flex flex-col gap-6", className)} {...props}>
-      <Card>
-        <CardHeader className="text-center">
-          <CardTitle className="text-xl">Welcome to Daamly</CardTitle>
-          <CardDescription>Find out what a product should cost in Nepal.</CardDescription>
-        </CardHeader>
-        <CardContent>
+      <div>
+        <h2 className="text-2xl font-semibold tracking-tight">Sign in to Daamly</h2>
+        <p className="mt-1 text-muted-foreground">New here? The same form creates an account.</p>
+      </div>
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -101,7 +92,6 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
                   Sign in
                 </Button>
               </Field>
-              <FieldSeparator className="*:data-[slot=field-separator-content]:bg-card">New here?</FieldSeparator>
               <Field>
                 <Button
                   type="button"
@@ -115,11 +105,6 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
               </Field>
             </FieldGroup>
           </form>
-        </CardContent>
-      </Card>
-      <FieldDescription className="px-6 text-center">
-        Prices are what sellers listed when we last looked. Check the listing before you pay.
-      </FieldDescription>
     </div>
   );
 }
