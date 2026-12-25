@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 type PriceDriver = Driver["driver"];
 
-const LABELS: Record<PriceDriver, string> = {
+export const DRIVER_LABELS: Record<PriceDriver, string> = {
   official_warranty: "Official warranty",
   grey_import: "Grey import",
   no_warranty: "No warranty",
@@ -37,7 +37,7 @@ export function DriverBadge({ evidence }: { evidence: Driver }) {
     <Tooltip>
       <TooltipTrigger asChild>
         <Badge variant="outline" className={cn("cursor-default font-normal", tone)}>
-          {LABELS[evidence.driver]}
+          {DRIVER_LABELS[evidence.driver]}
         </Badge>
       </TooltipTrigger>
       <TooltipContent className="max-w-64">The listing says: &ldquo;{evidence.quote}&rdquo;</TooltipContent>

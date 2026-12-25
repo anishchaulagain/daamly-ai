@@ -1,3 +1,5 @@
+"use client";
+
 import { ExternalLinkIcon } from "lucide-react";
 import { DriverBadge, MatchLabel } from "@/components/badges";
 import { Badge } from "@/components/ui/badge";
@@ -22,10 +24,15 @@ import { cn } from "@/lib/utils";
 export function PriceTable({
   rows,
   rank = "headline",
+  activeId = null,
+  onSelect,
 }: {
   rows: PricedRow[];
   /** Only the headline table may name a best price; the others are other products. */
   rank?: "headline" | "aside";
+  /** The seller picked out on the price line, marked here too. */
+  activeId?: string | null;
+  onSelect?: (id: string) => void;
 }) {
   if (rows.length === 0) return null;
 
@@ -33,7 +40,7 @@ export function PriceTable({
   const noneStateDelivery = rows.every((row) => !row.shippingKnown);
 
   return (
-    <div className="overflow-hidden rounded-lg border">
+    <div className="overflow-hidden rounded-xl border">
       <Table className="table-fixed">
         <TableHeader className="bg-muted/50">
           <TableRow>
@@ -49,11 +56,15 @@ export function PriceTable({
             const best = cheapest && rank === "headline";
 
             return (
-              <TableRow key={row.id} className={cn(row.isOutlier && "opacity-50")}>
+              <TableRow
+                key={row.id}
+                data-state={row.id === activeId ? "selected" : undefined}
+                onPointerEnter={() => !row.isOutlier && onSelect?.(row.id)}
+              >
                 <TableCell className="py-3 pl-4 whitespace-normal">
                   <div className="flex items-center gap-2">
                     <span className="truncate font-medium">{row.store || "Unknown seller"}</span>
-                    {best && <Badge>Best price</Badge>}
+                    {best && <Badge>Cheapest</Badge>}
                   </div>
                   <a
                     href={row.url}
@@ -62,7 +73,7 @@ export function PriceTable({
                     className="group mt-0.5 flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
                   >
                     <span className="truncate">{row.title}</span>
-                    <ExternalLinkIcon className="size-3 shrink-0 opacity-0 group-hover:opacity-100" />
+                    <ExternalLinkIcon className="size-3 shrink-0 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" />
                   </a>
                   {(row.drivers.length > 0 || row.isOutlier || (!row.shippingKnown && !noneStateDelivery)) && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
@@ -78,16 +89,21 @@ export function PriceTable({
                     </div>
                   )}
                 </TableCell>
-                <TableCell className="figures text-right align-top font-medium">
+                <TableCell
+                  className={cn(
+                    "figures py-3 text-right align-top text-base font-semibold",
+                    row.isOutlier && "text-muted-foreground line-through",
+                  )}
+                >
                   {npr(row.landedNpr)}
                   <div className="text-xs font-normal text-muted-foreground sm:hidden">
-                    {cheapest ? (best ? "best" : "cheapest") : `+${npr(row.deltaVsBestNpr)}`}
+                    {row.isOutlier || best ? "" : cheapest ? "cheapest" : `+${npr(row.deltaVsBestNpr)}`}
                   </div>
                 </TableCell>
-                <TableCell className="figures hidden text-right align-top text-muted-foreground sm:table-cell">
-                  {row.isOutlier ? "—" : cheapest ? (best ? "best" : "cheapest") : `+${npr(row.deltaVsBestNpr)}`}
+                <TableCell className="figures hidden py-3 text-right align-top text-muted-foreground sm:table-cell">
+                  {row.isOutlier || best ? "—" : cheapest ? "cheapest" : `+${npr(row.deltaVsBestNpr)}`}
                 </TableCell>
-                <TableCell className="hidden pr-4 text-right align-top sm:table-cell">
+                <TableCell className="hidden py-3 pr-4 text-right align-top sm:table-cell">
                   <MatchLabel row={row} />
                 </TableCell>
               </TableRow>
