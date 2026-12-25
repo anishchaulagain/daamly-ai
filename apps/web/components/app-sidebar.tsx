@@ -24,9 +24,8 @@ import type { Allowance, Me, ScanSummary } from "@/lib/api/client";
 import { npr } from "@/lib/format";
 
 /**
- * Adapted from shadcn/ui's dashboard-01 block (MIT): the same sidebar
- * structure -- brand, primary action, navigation, a list of recent items,
- * the account at the foot -- with the sample data replaced by real scans.
+ * Brand, the main action, navigation, recent scans, and the account at the
+ * foot. The structure is from shadcn/ui's dashboard-01 block (MIT).
  */
 export function AppSidebar({
   user,
@@ -48,10 +47,10 @@ export function AppSidebar({
             <SidebarMenuButton asChild className="data-[slot=sidebar-menu-button]:p-1.5!">
               <Link href="/">
                 {/* द, the first letter of दाम (price), where a template puts its logo. */}
-                <span className="flex size-6 items-center justify-center rounded-md bg-primary pb-0.5 text-sm font-semibold text-primary-foreground">
+                <span className="flex size-7 items-center justify-center rounded-md bg-primary pt-0.5 text-base font-semibold text-primary-foreground">
                   द
                 </span>
-                <span className="text-base font-semibold">Daamly</span>
+                <span className="text-lg font-semibold tracking-tight">Daamly</span>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
@@ -125,18 +124,18 @@ export function AppSidebar({
       <SidebarFooter>
         {allowance && (
           <div
-            className="rounded-md border bg-background/50 p-3 group-data-[collapsible=icon]:hidden"
+            className="px-2 pb-1 group-data-[collapsible=icon]:hidden"
             title="Model requests reset at midnight UTC. Scanning the same photo twice costs nothing."
           >
             <div className="flex items-baseline justify-between text-xs">
-              <span className="font-medium">Requests today</span>
+              <span className="font-medium">Model requests today</span>
               <span className="figures text-muted-foreground">
-                {allowance.spent} / {allowance.limit}
+                {allowance.spent} of {allowance.limit}
               </span>
             </div>
-            <Progress value={(allowance.spent / allowance.limit) * 100} className="mt-2 h-1.5" />
+            <Progress value={(allowance.spent / allowance.limit) * 100} aria-label="Model requests used today" className="mt-2 h-1.5 bg-sidebar-accent" />
             <p className="mt-2 text-xs text-muted-foreground">
-              {allowance.remaining} left · about {Math.floor(allowance.remaining / 2)} scans
+              Enough for about {Math.floor(allowance.remaining / 2)} more scans
             </p>
           </div>
         )}

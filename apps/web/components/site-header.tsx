@@ -13,8 +13,7 @@ import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 
 /**
- * The page header from shadcn's dashboard-01: sidebar toggle, where you are,
- * and actions on the right. The trail is passed in by each page so the
+ * The page header: sidebar toggle, where you are, and actions on the right. The trail is passed in by each page so the
  * header never has to guess a product name from a URL.
  */
 export function SiteHeader({
@@ -28,9 +27,9 @@ export function SiteHeader({
     <header className="flex h-(--header-height) shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-(--header-height)">
       <div className="flex w-full items-center gap-1 px-4 lg:gap-2 lg:px-6">
         <SidebarTrigger className="-ml-1" />
-        <Separator orientation="vertical" className="mx-2 data-[orientation=vertical]:h-4" />
+        <Separator orientation="vertical" className="mx-2 self-center! data-[orientation=vertical]:h-4" />
         <Breadcrumb className="min-w-0">
-          <BreadcrumbList>
+          <BreadcrumbList className="flex-nowrap">
             {trail.map((crumb, index) => (
               <Fragment key={crumb.label}>
                 {index > 0 && <BreadcrumbSeparator />}

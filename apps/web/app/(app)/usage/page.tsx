@@ -63,7 +63,7 @@ export default async function UsagePage({
     return (
       <>
         {header}
-        <div className="p-4 lg:p-6">
+        <div className="p-4 lg:p-8">
           <Alert variant="destructive">
             <AlertTitle>Usage could not be loaded</AlertTitle>
             <AlertDescription>{usage.error.message}</AlertDescription>
@@ -77,7 +77,7 @@ export default async function UsagePage({
     return (
       <>
         {header}
-        <Empty className="m-4 border lg:m-6">
+        <Empty className="m-4 border lg:m-8">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <GaugeIcon />
@@ -96,15 +96,16 @@ export default async function UsagePage({
   return (
     <>
       {header}
-      <div className="@container/main flex flex-1 flex-col gap-4 py-4 md:gap-6 md:py-6">
+      <div className="flex w-full max-w-7xl flex-1 flex-col gap-8 p-4 lg:p-8">
+        <h1 className="sr-only">Usage</h1>
         <UsageCards usage={usage.value} />
-        <section className="px-4 lg:px-6">
-          <h2 className="mb-3 text-base font-medium">By step and model</h2>
+        <section>
+          <h2 className="mb-3 text-xl font-semibold tracking-tight">By step and model</h2>
           <UsageTable groups={usage.value.groups} />
         </section>
         {usage.value.recentFailures.length > 0 && (
-          <section className="px-4 lg:px-6">
-            <h2 className="mb-3 text-base font-medium">Recent failures</h2>
+          <section>
+            <h2 className="mb-3 text-xl font-semibold tracking-tight">Recent failures</h2>
             <UsageFailures failures={usage.value.recentFailures} />
           </section>
         )}
