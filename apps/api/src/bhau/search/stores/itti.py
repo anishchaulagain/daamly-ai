@@ -55,6 +55,11 @@ class IttiAdapter:
             f"{self.store} has no readable URL search; use metasearch with site:{self.store}"
         )
 
+    def has_products(self, url: str) -> bool:
+        """Only product pages. Category pages fill their shelves in the
+        browser and carry none in the payload."""
+        return _product_slug(url) is not None
+
     def parse_listings(self, html: str, source_url: str = "") -> list[Listing]:
         """Every product the page carries -- or, on a product page, just that
         product.

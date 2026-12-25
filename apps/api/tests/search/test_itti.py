@@ -109,6 +109,11 @@ class TestBadInput:
 
 
 class TestHonesty:
+    def test_only_product_pages_are_worth_fetching(self, adapter: IttiAdapter) -> None:
+        """Category pages fill their shelves in the browser."""
+        assert adapter.has_products(PRODUCT_URL)
+        assert not adapter.has_products("https://itti.com.np/laptops-by-brands/asus-laptop-nepal")
+
     def test_it_is_a_store_adapter(self, adapter: IttiAdapter) -> None:
         assert isinstance(adapter, StoreAdapter)
 

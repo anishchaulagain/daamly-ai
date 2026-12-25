@@ -38,6 +38,15 @@ class StoreAdapter(Protocol):
     supports_site_search: bool
     """Whether the store has a URL-based search that actually filters."""
 
+    def has_products(self, url: str) -> bool:
+        """Whether a page at this URL could carry products we can read.
+
+        Asked before fetching. Metasearch ranks a store's blog above its
+        shelves, and each such page would spend one of the scan's few fetches
+        to say nothing.
+        """
+        ...
+
     def parse_listings(self, html: str, source_url: str = "") -> list[Listing]:
         """Extract every product on a page. Never raises on bad markup."""
         ...

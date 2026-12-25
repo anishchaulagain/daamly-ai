@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import re
 from typing import Any
+from urllib.parse import urlparse
 
 from bhau.search.fetch import FetchTier
 from bhau.search.jsonld import iter_items, ld_blocks, offer_availability, offer_price
@@ -35,7 +36,7 @@ _ISBN_IN_PATH = re.compile(r"/media/books/(97[89]\d{10})(?:[/-]|$)")
 
 
 class BooksMandalaAdapter:
-    """Reads BooksMandala listing pages from their JSON-LD."""
+    """Reads BooksMandala shelves and book pages from their JSON-LD."""
 
     store = "booksmandala.com"
     base_url = "https://booksmandala.com"
@@ -53,6 +54,10 @@ class BooksMandalaAdapter:
         raise NotImplementedError(
             f"{self.store} filters client-side; use metasearch with site:{self.store}"
         )
+
+    def has_products(self, url: str) -> bool:
+        """The catalogue lives under /books, for shelves and single books."""
+        return urlparse(url).path.startswith("/books")
 
     def parse_listings(self, html: str, source_url: str = "") -> list[Listing]:
         listings: list[Listing] = []

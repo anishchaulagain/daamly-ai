@@ -47,8 +47,9 @@ def ld_blocks(html: str) -> Iterator[Any]:
 def iter_items(document: Any) -> Iterator[dict[str, Any]]:
     """Yield the product-like entries inside a JSON-LD document.
 
-    Handles the nesting sites actually use: a bare list, an ``ItemList``, or a
-    page wrapping one in ``mainEntity``.
+    Handles the shapes sites actually use: a bare list, an ``ItemList``, a
+    page wrapping one in ``mainEntity``, or -- on a product's own page -- the
+    product itself, recognised by its ``offers``.
     """
     if isinstance(document, list):
         for entry in document:
@@ -56,6 +57,10 @@ def iter_items(document: Any) -> Iterator[dict[str, Any]]:
         return
 
     if not isinstance(document, dict):
+        return
+
+    if "offers" in document:
+        yield document
         return
 
     main = document.get("mainEntity")
