@@ -64,6 +64,11 @@ class FakeAdapter:
         self.base_url = f"https://{store}"
         self._listings = listings or []
         self.parsed: list[str] = []
+        self.barren: set[str] = set()
+        """URLs this store says carry no products."""
+
+    def has_products(self, url: str) -> bool:
+        return url not in self.barren
 
     def parse_listings(self, html: str, source_url: str = "") -> list[Listing]:
         self.parsed.append(source_url)
@@ -182,7 +187,9 @@ class TestRouting:
     def test_an_unknown_host_without_a_price_is_still_recorded(self) -> None:
         """It answers 'where can I get this' even when it cannot answer 'what
         should it cost'."""
-        meta = FakeMetasearch([result("https://hukut.com/p/1", "Dell Vostro", "no price here")])
+        meta = FakeMetasearch(
+            [result("https://hukut.com/p/1", "Dell Vostro Nepal", "no price here")]
+        )
 
         outcome = stage(metasearch=meta).run(QUERY)
 
@@ -357,3 +364,83 @@ class TestWhatCountsAsASeller:
         outcome = stage(metasearch=meta).run(QUERY)
 
         assert [found.channel for found in outcome.listings] == [Channel.RETAIL]
+
+
+class TestSellsInNepal:
+    """Seen live: browser games, a French forum and a Google help page were 40
+    of the 82 "listings" one laptop scan returned."""
+
+    @pytest.mark.parametrize(
+        ("url", "title", "content"),
+        [
+            ("https://poki.com/en/online", "Free Online Games", "Play now"),
+            ("https://support.google.com/chrome", "Download Chrome", "How to install"),
+            ("https://www.bestbuy.com/dell", "Dell Vostro 15 3520", "$499.99"),
+        ],
+    )
+    def test_a_site_with_no_sign_of_nepal_is_dropped(
+        self, url: str, title: str, content: str
+    ) -> None:
+        meta = FakeMetasearch([result(url, title, content)])
+        assert stage(metasearch=meta).run(QUERY).listings == []
+
+    @pytest.mark.parametrize(
+        ("url", "title", "content"),
+        [
+            ("https://nagmani.com.np/dell", "Dell Vostro 15", "In stock"),
+            ("https://hukut.com/dell", "Dell Vostro Price in Nepal", ""),
+            ("https://hukut.com/dell", "Dell Vostro 15", "Rs. 54,500"),
+            ("https://hukut.com/dell", "Dell Vostro 15", "रु ५४,५००"),
+        ],
+    )
+    def test_a_shop_that_shows_it_sells_here_is_kept(
+        self, url: str, title: str, content: str
+    ) -> None:
+        meta = FakeMetasearch([result(url, title, content)])
+        assert len(stage(metasearch=meta).run(QUERY).listings) == 1
+
+    def test_a_word_that_merely_contains_rs_is_not_a_price(self) -> None:
+        meta = FakeMetasearch([result("https://example.com/x", "Laptop users", "offers for hours")])
+        assert stage(metasearch=meta).run(QUERY).listings == []
+
+
+class TestPagesWithoutProducts:
+    def test_they_are_not_fetched_and_cost_no_budget(self) -> None:
+        """A store's blog outranks its shelves. Four of five NeoStore results
+        on a live run were blog posts, each spending a fetch on nothing."""
+        blog = "https://neostore.com.np/blog/laptop-prices"
+        product = "https://neostore.com.np/product/1"
+        adapter = FakeAdapter("neostore.com.np", [listing(product, "neostore.com.np")])
+        adapter.barren = {blog}
+        fetcher = FakeFetcher()
+
+        outcome = stage(
+            metasearch=FakeMetasearch([result(blog), result(product)]),
+            fetcher=fetcher,
+            adapters=[adapter],
+            max_fetches=1,
+        ).run(QUERY)
+
+        assert fetcher.fetched == [product]
+        assert not outcome.truncated
+        assert len(outcome.listings) == 1
+
+
+def test_a_scan_searches_every_store_it_can_read() -> None:
+    """The regression that hid ITTI: its query was seventh, behind a cap of
+    six, so its adapter shipped and never ran."""
+    from bhau.extract.query import Variant
+
+    meta = FakeMetasearch()
+    full = ProductQuery(
+        brand="Asus",
+        model="Vivobook 15",
+        category="laptop",
+        variant=Variant(ram="8GB", storage="512GB"),
+        confidence={"brand": 0.9, "model": 0.9},
+    )
+
+    stage(metasearch=meta).run(full)
+
+    for store in ("itti.com.np", "neostore.com.np"):
+        assert any(f"site:{store}" in query for query in meta.queries), store

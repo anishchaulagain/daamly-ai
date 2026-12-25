@@ -10,8 +10,9 @@ stage's problem.
 
 from __future__ import annotations
 
+import pytest
 from bhau.extract.query import Identifiers, ProductQuery, Variant
-from bhau.extract.search_terms import NEPAL_SITES, build_query_strings
+from bhau.extract.search_terms import NEPAL_SITES, build_query_strings, sites_for
 
 
 def query(**overrides: object) -> ProductQuery:
@@ -124,3 +125,29 @@ class TestDegradedInput:
     def test_an_empty_query_produces_nothing(self) -> None:
         """Searching on nothing returns noise and spends a real request."""
         assert build_query_strings(ProductQuery()) == []
+
+
+class TestStoreOrder:
+    """A scan fires only the first few queries, so order decides which stores
+    are searched at all."""
+
+    def test_the_stores_we_can_read_come_first(self) -> None:
+        assert sites_for("laptop")[:2] == ("itti.com.np", "neostore.com.np")
+
+    @pytest.mark.parametrize("category", ["book", "Books", "novel", "paperback book"])
+    def test_a_book_goes_to_the_bookshop_first(self, category: str) -> None:
+        assert sites_for(category)[0] == "booksmandala.com"
+
+    @pytest.mark.parametrize("category", ["notebook", "MacBook laptop", None, ""])
+    def test_a_notebook_is_not_a_book(self, category: str | None) -> None:
+        assert sites_for(category)[0] == "itti.com.np"
+
+    def test_stores_that_refuse_our_crawler_are_not_searched(self) -> None:
+        for category in ("laptop", "book"):
+            assert not {"smartdoko.com", "olizstore.com"} & set(sites_for(category))
+
+    def test_rephrasings_wait_until_every_store_has_been_asked(self) -> None:
+        strings = build_query_strings(query(variant=Variant(storage="512GB")))
+        last_store = max(i for i, s in enumerate(strings) if "site:" in s)
+
+        assert strings.index('Dell "Vostro 15 3520" laptop Nepal') > last_store

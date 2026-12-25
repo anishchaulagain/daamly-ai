@@ -76,10 +76,10 @@ services:
   minio:
     # Where uploads live. The database stores a storage_key and never the
     # bytes, so this is the other half of Stage 0.
-    # quay.io, not Docker Hub: MinIO stopped publishing minio/minio there,
-    # and the Hub name now fails with an access-denied that reads like a
-    # login problem rather than a moved image.
-    image: quay.io/minio/minio:latest
+    # The pgsty community build. MinIO no longer publishes images anyone can
+    # pull: minio/minio on Docker Hub and quay.io/minio/minio both answer
+    # "unauthorized". Pinned, because it is a third party's build.
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: bhau

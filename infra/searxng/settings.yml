@@ -31,12 +31,15 @@ engines:
   # only lane.
   - name: google
     disabled: false
+  # Off: for Nepali product queries on 2026-12-25 it answered with browser
+  # games and French forums, not one Nepali shop in ten results.
   - name: bing
-    disabled: false
+    disabled: true
   - name: duckduckgo
     disabled: false
+  # Off: every link came back as "http:///go/v1/...", which opens nothing.
   - name: brave
-    disabled: false
+    disabled: true
 
   # Yahoo is Bing-backed but answers on its own rate limit. Disabled by
   # default in SearXNG; on the day this was written it was one of only three

@@ -13,7 +13,7 @@ this project makes of it: indexing, short excerpts, and linking back.
 from __future__ import annotations
 
 import logging
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
@@ -37,9 +37,14 @@ _PRICE_PAID = "span.price-first"
 
 _ADD_TO_CART = "button.add-to-cart"
 
+# A product's own page is a different template with the same price classes.
+_PRODUCT_PATH = "/product/"
+_PAGE_TITLE = "h1.product_title"
+_PAGE_SUMMARY = "div.summary"
+
 
 class NeoStoreAdapter:
-    """Reads NeoStore category and listing pages."""
+    """Reads NeoStore category pages and product pages."""
 
     store = "neostore.com.np"
     base_url = "https://www.neostore.com.np"
@@ -60,8 +65,14 @@ class NeoStoreAdapter:
             f"{self.store} has no working URL search; use metasearch with site:{self.store}"
         )
 
+    def has_products(self, url: str) -> bool:
+        """Everything but the blog, whose "price in Nepal" articles outrank
+        the shop for exactly the queries a scan makes."""
+        return not urlparse(url).path.startswith("/blog")
+
     def parse_listings(self, html: str, source_url: str = "") -> list[Listing]:
-        """Extract every product card on a page.
+        """Extract the product a product page is about, or every card on any
+        other page.
 
         A card that cannot be read is skipped rather than raised on: one
         malformed entry must not cost the rest of the page.
@@ -70,6 +81,11 @@ class NeoStoreAdapter:
             return []
 
         tree = LexborHTMLParser(html)
+
+        if urlparse(source_url).path.startswith(_PRODUCT_PATH):
+            product = self._parse_product_page(tree, source_url)
+            return [product] if product is not None else []
+
         listings: list[Listing] = []
 
         for card in tree.css(_CARD):
@@ -78,6 +94,29 @@ class NeoStoreAdapter:
                 listings.append(listing)
 
         return listings
+
+    def _parse_product_page(self, tree: LexborHTMLParser, source_url: str) -> Listing | None:
+        """The one product a /product/ page describes.
+
+        A withdrawn product still answers 200, with an empty heading and a
+        price of "Rs. 0". It is no longer for sale, so it is no listing.
+        """
+        heading = tree.css_first(_PAGE_TITLE)
+        summary = tree.css_first(_PAGE_SUMMARY)
+        title = heading.text(strip=True) if heading is not None else ""
+        if not title or summary is None:
+            return None
+
+        return build_listing(
+            # Search engines append their own tracking to the link.
+            url=urljoin(source_url, urlparse(source_url).path),
+            title=title,
+            store=self.store,
+            price_text=_text(summary, _PRICE_PAID),
+            channel=Channel.RETAIL,
+            # The page shows the same "Buy Now" either way, so it does not say.
+            in_stock=None,
+        )
 
     def _parse_card(self, card: LexborNode, source_url: str) -> Listing | None:
         link = card.css_first(_TITLE_LINK)

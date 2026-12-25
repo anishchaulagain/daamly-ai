@@ -209,3 +209,23 @@ def _page(*books: dict[str, object]) -> str:
         },
     }
     return f'<script type="application/ld+json">{json.dumps(payload)}</script>'
+
+
+class TestABookPage:
+    """What metasearch mostly links to. The book is the document itself there,
+    not an entry in a list."""
+
+    def test_the_book_is_read(self, adapter: BooksMandalaAdapter) -> None:
+        page = FIXTURE.with_name("booksmandala_book.html").read_text(encoding="utf-8")
+
+        (listing,) = adapter.parse_listings(page)
+
+        assert listing.title == "Atomic Habits"
+        assert listing.price_npr == 1438
+        assert listing.ean == "9781847941831"
+        assert listing.in_stock is True
+        assert listing.url == "https://booksmandala.com/books/atomic-habits-15626"
+
+    def test_only_the_catalogue_is_worth_fetching(self, adapter: BooksMandalaAdapter) -> None:
+        assert adapter.has_products("https://booksmandala.com/books/atomic-habits-15626")
+        assert not adapter.has_products("https://booksmandala.com/author/james-clear")

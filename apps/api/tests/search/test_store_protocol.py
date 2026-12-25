@@ -6,8 +6,7 @@ server-rendered WooCommerce read with CSS selectors, BooksMandala is a
 Next.js app read from schema.org JSON-LD. A protocol that only fits the first
 site implemented is not an abstraction, it is a rename.
 
-What this misses: stores that need a browser. ITTI renders products
-client-side and disallows /api/, so nothing here speaks for it yet.
+What this misses: stores that need a browser, such as Hamrobazaar.
 """
 
 from __future__ import annotations
@@ -16,9 +15,10 @@ import pytest
 from bhau.search.fetch import FetchTier
 from bhau.search.stores.base import StoreAdapter
 from bhau.search.stores.booksmandala import BooksMandalaAdapter
+from bhau.search.stores.itti import IttiAdapter
 from bhau.search.stores.neostore import NeoStoreAdapter
 
-ADAPTERS: list[StoreAdapter] = [NeoStoreAdapter(), BooksMandalaAdapter()]
+ADAPTERS: list[StoreAdapter] = [NeoStoreAdapter(), IttiAdapter(), BooksMandalaAdapter()]
 
 
 @pytest.mark.parametrize("adapter", ADAPTERS, ids=lambda a: a.store)

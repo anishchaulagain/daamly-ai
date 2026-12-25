@@ -162,3 +162,47 @@ class TestDegradedInput:
 
         assert len(rows) == 1
         assert rows[0].title == "Good One"
+
+
+PRODUCT = Path(__file__).parent / "fixtures" / "neostore_product.html"
+PRODUCT_URL = (
+    "https://www.neostore.com.np/product/satechi-slim-x3-bluetooth-backlit-keyboard---sg-st-btsx3m"
+)
+
+
+class TestAProductPage:
+    """What metasearch mostly links to. It is a different template from the
+    category page, and reading only cards made every one of them empty."""
+
+    def test_the_product_is_read(self, adapter: NeoStoreAdapter) -> None:
+        (listing,) = adapter.parse_listings(PRODUCT.read_text(encoding="utf-8"), PRODUCT_URL)
+
+        assert listing.title == "Satechi Slim X3 Bluetooth Backlit Keyboard - SG ST-BTSX3M"
+        assert listing.price_npr == 13_900
+        assert listing.url == PRODUCT_URL
+
+    def test_search_engine_tracking_is_dropped_from_the_link(
+        self, adapter: NeoStoreAdapter
+    ) -> None:
+        """Otherwise one product found twice is two listings."""
+        html = PRODUCT.read_text(encoding="utf-8")
+        (listing,) = adapter.parse_listings(html, f"{PRODUCT_URL}?srsltid=AY6E96")
+
+        assert listing.url == PRODUCT_URL
+
+    def test_a_withdrawn_product_is_not_a_listing(self, adapter: NeoStoreAdapter) -> None:
+        """Captured live: a removed laptop still answers 200, with an empty
+        heading and "Rs. 0"."""
+        html = """<div class="summary"><h1 class="product_title entry-title"></h1>
+            <p class="price"><span class="amount price-first">Rs. 0</span></p></div>"""
+
+        assert adapter.parse_listings(html, PRODUCT_URL) == []
+
+
+class TestWhichPagesAreWorthFetching:
+    def test_the_blog_is_not(self, adapter: NeoStoreAdapter) -> None:
+        assert not adapter.has_products("https://www.neostore.com.np/blog/best-laptop-deals")
+
+    def test_products_and_categories_are(self, adapter: NeoStoreAdapter) -> None:
+        assert adapter.has_products(PRODUCT_URL)
+        assert adapter.has_products("https://www.neostore.com.np/product-category/laptops")
