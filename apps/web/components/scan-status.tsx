@@ -21,7 +21,7 @@ export function ScanStatus({ status, dotOnly = false }: { status: string; dotOnl
 
   if (dotOnly) {
     return (
-      <span className="flex size-4 items-center justify-center" title={state.label}>
+      <span className="flex size-4 shrink-0 items-center justify-center" title={state.label}>
         {dot}
       </span>
     );

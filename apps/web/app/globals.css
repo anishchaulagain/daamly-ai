@@ -2,95 +2,137 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
+/* Declared here rather than imported from the package so the vertical metrics
+   can be set. As shipped, the font leaves more room below the line than above
+   and every label sits a pixel or two high beside its icon. */
+@font-face {
+  font-family: "Anek Devanagari";
+  font-weight: 100 800;
+  font-display: swap;
+  src: url("~@fontsource-variable/anek-devanagari/files/anek-devanagari-devanagari-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+25CC, U+A830-A839, U+A8E0-A8FF;
+  ascent-override: 114%;
+  descent-override: 57%;
+}
+
+@font-face {
+  font-family: "Anek Devanagari";
+  font-weight: 100 800;
+  font-display: swap;
+  src: url("~@fontsource-variable/anek-devanagari/files/anek-devanagari-latin-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-200B, U+200E-206F, U+20AC,
+    U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  ascent-override: 114%;
+  descent-override: 57%;
+}
+
 @custom-variant dark (&:is(.dark *));
 
-/* shadcn/ui's neutral theme (radix-nova), unchanged, plus two tokens it does
-   not define: success and warning, for a scan's state. Every component in
-   the dashboard reads these names, so restyling the whole app is an edit to
-   this file and nothing else.
+/* Daamly's theme, on shadcn/ui's token names, so every component in the
+   dashboard is restyled from this file and nowhere else.
+
+   Two colours carry meaning and keep it everywhere:
+     pine      the best price, and the main action on a page
+     marigold  the price the user was quoted (--quote)
+   Everything else is grey, so those two are what the eye finds.
+
+   The --panel-* tokens belong to the price panel, a dark surface in both
+   themes. Its marks were checked against it for contrast and for the common
+   kinds of colour blindness; re-check them if the surface changes.
 
    Dark mode is a class set by next-themes rather than a media query, so the
    user can choose it as well as follow the system. */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --success: oklch(0.6 0.15 150);
-  --warning: oklch(0.72 0.16 65);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --background: #ffffff;
+  --foreground: #14201c;
+  --card: #ffffff;
+  --card-foreground: #14201c;
+  --popover: #ffffff;
+  --popover-foreground: #14201c;
+  --primary: #0f6b4e;
+  --primary-foreground: #ffffff;
+  --secondary: #eff3f1;
+  --secondary-foreground: #14201c;
+  --muted: #f3f6f5;
+  --muted-foreground: #5b6b65;
+  --accent: #eaf1ee;
+  --accent-foreground: #14201c;
+  --destructive: #c4302b;
+  --success: #0f7d5a;
+  --warning: #9a5b00;
+  --quote: #c96f00;
+  --border: #dfe6e3;
+  --input: #ccd6d2;
+  --ring: #0f7d5a;
+  --chart-1: #0f7d5a;
+  --chart-2: #c96f00;
+  --chart-3: #5b6b65;
+  --chart-4: #257de0;
+  --chart-5: #6a4ce2;
+  --radius: 0.5rem;
+  --sidebar: #f5f8f7;
+  --sidebar-foreground: #14201c;
+  --sidebar-primary: #0f6b4e;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e4ece9;
+  --sidebar-accent-foreground: #14201c;
+  --sidebar-border: #dfe6e3;
+  --sidebar-ring: #0f7d5a;
+
+  --panel: #10392f;
+  --panel-foreground: #f4faf7;
+  --panel-muted: #b0cbc1;
+  --panel-line: #3b6358;
+  --panel-raised: #1b483d;
+  --panel-seller: #86a69a;
+  --panel-best: #35b486;
+  --panel-quote: #dc8508;
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --success: oklch(0.72 0.16 150);
-  --warning: oklch(0.8 0.15 75);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --background: #0e1513;
+  --foreground: #eaf1ee;
+  --card: #141d1a;
+  --card-foreground: #eaf1ee;
+  --popover: #18221f;
+  --popover-foreground: #eaf1ee;
+  --primary: #46b98f;
+  --primary-foreground: #06170f;
+  --secondary: #1e2a26;
+  --secondary-foreground: #eaf1ee;
+  --muted: #19231f;
+  --muted-foreground: #98aaa3;
+  --accent: #1f2c28;
+  --accent-foreground: #eaf1ee;
+  --destructive: #f0827d;
+  --success: #46b98f;
+  --warning: #e3a94f;
+  --quote: #dc8508;
+  --border: #26332f;
+  --input: #35453f;
+  --ring: #46b98f;
+  --chart-1: #35b486;
+  --chart-2: #dc8508;
+  --chart-3: #98aaa3;
+  --chart-4: #338ced;
+  --chart-5: #9887ef;
+  --sidebar: #111a17;
+  --sidebar-foreground: #eaf1ee;
+  --sidebar-primary: #46b98f;
+  --sidebar-primary-foreground: #06170f;
+  --sidebar-accent: #1f2c28;
+  --sidebar-accent-foreground: #eaf1ee;
+  --sidebar-border: #26332f;
+  --sidebar-ring: #46b98f;
 }
 
 @theme inline {
-  /* Geist has no Devanagari, so रु and भ fall through to a face that does,
-     chosen rather than left to whichever the OS finds first. */
-  --font-sans: var(--font-geist-sans), "Noto Sans Devanagari", "Nirmala UI", ui-sans-serif,
-    system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), "Noto Sans Devanagari", "Nirmala UI", ui-monospace,
-    monospace;
+  /* Anek Devanagari draws रु and the Latin digits as one design, so a price
+     looks the same on every system. Geist, used before, has no रु. */
+  --font-sans: "Anek Devanagari", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), "Anek Devanagari", ui-monospace, monospace;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -109,6 +151,15 @@
   --color-destructive: var(--destructive);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-quote: var(--quote);
+  --color-panel: var(--panel);
+  --color-panel-foreground: var(--panel-foreground);
+  --color-panel-muted: var(--panel-muted);
+  --color-panel-line: var(--panel-line);
+  --color-panel-raised: var(--panel-raised);
+  --color-panel-seller: var(--panel-seller);
+  --color-panel-best: var(--panel-best);
+  --color-panel-quote: var(--panel-quote);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -145,5 +196,15 @@
      them is the only thing they are for. */
   .figures {
     font-variant-numeric: tabular-nums;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }
