@@ -11,6 +11,7 @@ can generate, and keeps a broken store from costing the comparison.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -128,10 +129,18 @@ class SearchStage:
                     # sells anything.
                     continue
 
+                if not _sells_in_nepal(result, host):
+                    # Also seen live: browser games, a French forum and a
+                    # Google help page, 40 of one scan's 82 listings.
+                    continue
+
                 # A store nobody wrote an adapter for still has a title and a
                 # snippet, and the snippet usually carries the price.
                 # Discarding it would throw away the long tail entirely.
                 listings.append(_from_search_result(result, host))
+                continue
+
+            if not adapter.has_products(result.url):
                 continue
 
             if fetches >= self._max_fetches:
@@ -251,6 +260,23 @@ def _matches(host: str, domains: frozenset[str]) -> bool:
 
 def _is_not_a_seller(host: str) -> bool:
     return _matches(host, _NOT_A_SELLER_HOSTS)
+
+
+# How a shop outside .np shows it sells here: it names the country, or prices
+# in its currency. hukut.com and hamrobazaar.com are both real cases.
+_NEPAL = re.compile(r"nepal|नेपाल|\bnpr\b|\brs\b|रु|रू", re.IGNORECASE)
+
+
+def _sells_in_nepal(result: SearchResult, host: str) -> bool:
+    """Whether a result from a store we do not know could be a Nepali seller.
+
+    Search engines pad thin results with whatever they have. A shop that
+    neither sits on .np nor mentions Nepal or rupees is not one the user can
+    buy from, however good its title looks.
+    """
+    if host.endswith(".np") or _matches(host, _SOCIAL_HOSTS):
+        return True
+    return _NEPAL.search(f"{result.url} {result.title} {result.snippet}") is not None
 
 
 def _deduplicate(listings: Sequence[Listing]) -> list[Listing]:
